@@ -7,7 +7,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Zanzare d'estate – prototipo v0.7.3</title>
+<title>Zanzare d'estate – prototipo v0.7.4</title>
 <meta name="claude:search" content="Prototipo giocabile di Zanzare d'estate, un gioco d'azione in stile Vampire Survivors in 3D cartoon con contorni spessi e telecamera inclinata. Di notte in una camera da letto d'estate il giocatore si muove mentre spray, racchetta e ciabatta colpiscono da sole le zanzare; dopo tre minuti trova uno zaino con zampirone, candela e ventilatore e a ogni salita di livello può posarli o spostarli nella stanza, e le armi al livello massimo si evolvono, raccoglie lucciole per salire di livello e deve resistere fino all'alba.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Lilita+One&display=swap" rel="stylesheet">
@@ -85,6 +85,30 @@ const TYPES = {
   zanzarone: { hp: 7, sp: 52,  r: 13, xp: 5, bite: 2, col: '#5a4a3a' },
   regina:    { hp: 500, sp: 58, r: 30, xp: 30, bite: 3, col: '#7a2a7a' }   // boss
 };
+
+// ============ environments (menu) and saved progress ============
+const ENVS = [
+  { id: 'camera',    name: 'Camera da letto', ready: true },
+  { id: 'balcone',   name: 'Balcone in città', need: 'camera' },
+  { id: 'campeggio', name: 'Campeggio', need: 'balcone' },
+  { id: 'spiaggia',  name: 'Spiaggia di sera', need: 'campeggio' },
+  { id: 'sagra',     name: 'Sagra di paese', need: 'spiaggia' }
+];
+let save = { envs: {} };
+try { save = JSON.parse(localStorage.getItem('zanzare_save')) || save; } catch (e) { }
+function writeSave() { try { localStorage.setItem('zanzare_save', JSON.stringify(save)); } catch (e) { } }
+const envRec = id => save.envs[id] || (save.envs[id] = { stars: 0, best: 0, wins: 0 });
+const envOpen = e => !e.need || (save.envs[e.need] && save.envs[e.need].wins > 0);
+// 3 stars per night: reach 3:00 (the backpack) · beat the Queen at dawn · dawn with at least half your patience
+function nightStars() { return (t >= BAG_AT ? 1 : 0) + (won ? 1 : 0) + (won && P.hp >= P.hpMax / 2 ? 1 : 0); }
+let lastStars = 0, newUnlock = null;
+function recordNight() {
+  const r = envRec('camera'); lastStars = nightStars();
+  const wasOpen = envOpen(ENVS[1]);
+  r.stars = Math.max(r.stars, lastStars); r.best = Math.max(r.best, Math.round(t)); if (won) r.wins++;
+  newUnlock = !wasOpen && envOpen(ENVS[1]) ? ENVS[1] : null;
+  writeSave();
+}
 
 // ============ game state ============
 let state = 'title', t = 0, spawnAcc = 0, swarmIdx = 0;
@@ -440,8 +464,8 @@ function update(dt) {
   if (banner) { banner.t -= dt; if (banner.t <= 0) banner = null; }
 
   // --- end
-  if (P.hp <= 0) { state = 'end'; won = false; }
-  if (t >= NIGHT && !boss) { state = 'end'; won = true; }
+  if (P.hp <= 0) { state = 'end'; won = false; recordNight(); }
+  if (t >= NIGHT && !boss) { state = 'end'; won = true; recordNight(); }
 }
 let banner = null, seenTiger = false, seenBig = false, won = false, boss = null, bossDone = false;
 
@@ -839,7 +863,8 @@ function drawPause() {
     ctx.font = `14px ${FONT}`; const tx = evo ? EVO[k].desc : WEAPONS[k].what;
     label(tx.length > 48 ? tx.slice(0, 46) + '…' : tx, cx + 62, cy + 48, 14, '#ffd34a', 'left', 3);
   });
-  button3d(W / 2 - 120, y + bh - 76, 240, 58, 'RIPRENDI', 26, () => state = 'play');
+  button3d(W / 2 - 250, y + bh - 76, 240, 58, 'RIPRENDI', 26, () => state = 'play');
+  button3d(W / 2 + 10, y + bh - 76, 240, 58, 'MENU', 26, () => { state = 'title'; }, '#7d6bd6', '#5442a8');
 }
 function drawInfo() {
   ctx.fillStyle = 'rgba(20,8,50,0.62)'; ctx.fillRect(0, 0, W, H);
@@ -913,24 +938,93 @@ function drawLevel() {
 function wrapOut(text, x, y, maxW, lh, size) { ctx.font = `${size}px ${FONT}`; const words = text.split(' '); let line = ''; const lines = []; for (const w of words) { const test = line ? line + ' ' + w : w; if (ctx.measureText(test).width > maxW && line) { lines.push(line); line = w; } else line = test; } lines.push(line); lines.forEach((l, i) => label(l, x, y + i * lh, size, '#ffffff', 'center', 4)); }
 function drawEnd() {
   const kills = report.kills.comune + report.kills.tigre + report.kills.zanzarone + report.kills.regina;
-  drawCenterPanel(won ? 'BUONGIORNO!' : 'TROPPE PUNTURE!', won ? 'Sono le 7:00: hai battuto la Regina e resistito tutta la notte.' : 'Ti sei arreso alle ' + clockText() + '.', [{ label: 'RIGIOCA', fn: () => newGame() }], y => {
-    label(`Zanzare: ${kills}  ·  comuni ${report.kills.comune}  ·  tigre ${report.kills.tigre}  ·  zanzaroni ${report.kills.zanzarone}`, W / 2, y + 10, 18, '#ffffff', 'center', 4);
-    if (report.picks.some(x => x === x.toUpperCase())) label('Evoluzioni: ' + report.picks.filter(x => x === x.toUpperCase()).join(', '), W / 2, y - 10, 16, '#ffb020', 'center', 4);
-    label(`Punture: comuni ${report.bites.comune}  ·  tigre ${report.bites.tigre}  ·  zanzaroni ${report.bites.zanzarone}`, W / 2, y + 40, 18, '#ffffff', 'center', 4);
-    const best = Object.entries(report.byWeapon).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${WEAPONS[k] ? WEAPONS[k].name : k} ${v}`).slice(0, 3).join('  ·  ');
-    label('Armi migliori: ' + (best || '—'), W / 2, y + 70, 18, '#ffd34a', 'center', 4);
-    wrapOut('Scelte: ' + (report.picks.join(', ') || 'nessuna'), W / 2, y + 102, 560, 22, 15);
-  });
+  ctx.fillStyle = 'rgba(20,8,50,0.55)'; ctx.fillRect(0, 0, W, H);
+  const h = 470, y = H / 2 - h / 2; panel(W / 2 - 340, y, 680, h);
+  label(won ? 'BUONGIORNO!' : 'TROPPE PUNTURE!', W / 2, y + 62, 44, '#ffd34a');
+  label(won ? 'Sono le 7:00: hai battuto la Regina!' : 'Ti sei arreso alle ' + clockText() + '.', W / 2, y + 100, 20, '#ffffff', 'center', 4);
+  for (let k = 0; k < 3; k++) label('★', W / 2 - 60 + k * 60, y + 160, 54, lastStars > k ? '#ffd34a' : 'rgba(255,255,255,0.22)', 'center', 6);
+  const tips = ['Arriva alle 3:00', 'Batti la Regina', 'Alba con metà pazienza'];
+  tips.forEach((tp, k) => label(tp, W / 2 - 200 + k * 200, y + 196, 14, lastStars > k ? '#ffd34a' : 'rgba(255,255,255,0.7)', 'center', 3));
+  label(`Zanzare schiacciate: ${kills}  ·  punture: ${report.bites.comune + report.bites.tigre + report.bites.zanzarone + report.bites.regina}`, W / 2, y + 236, 18, '#ffffff', 'center', 4);
+  const best = Object.entries(report.byWeapon).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${WEAPONS[k] ? WEAPONS[k].name : k} ${v}`).slice(0, 3).join('  ·  ');
+  label('Armi migliori: ' + (best || '—'), W / 2, y + 266, 18, '#ffd34a', 'center', 4);
+  if (newUnlock) { roundRect(W / 2 - 280, y + 288, 560, 46, 14); fillOut('#ffb020', 4); label('SBLOCCATO: ' + newUnlock.name.toUpperCase() + ' (in arrivo)', W / 2, y + 319, 20, '#ffffff'); }
+  else if (!won) label(t < BAG_AT ? 'Consiglio: muoviti in cerchio, non fermarti negli angoli.' : 'Consiglio: metti gli oggetti vicino a finestra e porta.', W / 2, y + 316, 17, '#ffffff', 'center', 4);
+  buttons = [];
+  button3d(W / 2 - 250, y + h - 92, 240, 62, 'RIGIOCA', 28, () => newGame());
+  button3d(W / 2 + 10, y + h - 92, 240, 62, 'MENU', 28, () => { state = 'title'; }, '#7d6bd6', '#5442a8');
 }
 function drawTitle() {
-  ctx.fillStyle = 'rgba(30,12,70,0.35)'; ctx.fillRect(0, 0, W, H);
-  label('ZANZARE', W / 2, 200, 104, '#ffd34a', 'center', 14);
-  label("D'ESTATE", W / 2, 284, 74, '#ff6b6b', 'center', 12);
-  label("Sono le 23:00, fa caldo e la finestra è aperta. Resisti fino all'alba!", W / 2, 336, 22, '#ffffff', 'center', 5);
+  ctx.fillStyle = 'rgba(30,12,70,0.55)'; ctx.fillRect(0, 0, W, H);
   buttons = [];
-  button3d(W / 2 - 130, 380, 260, 72, 'GIOCA', 36, () => startFromInput());
-  label('Muoviti con frecce, WASD o dito: le armi colpiscono da sole.', W / 2, 500, 18, '#ffffff', 'center', 4);
-  label('Prototipo v0.7.3 · AI Game Studio', W / 2, H - 22, 14, 'rgba(255,255,255,0.8)', 'center', 3);
+  label('ZANZARE', W / 2 - 150, 96, 80, '#ffd34a', 'center', 12);
+  label("D'ESTATE", W / 2 + 205, 96, 60, '#ff6b6b', 'center', 10);
+  label("Resisti fino all'alba nelle notti d'estate italiane", W / 2, 140, 21, '#ffffff', 'center', 5);
+  const cw = 222, gap = 16, sx = W / 2 - (ENVS.length * cw + (ENVS.length - 1) * gap) / 2, y = 170, ch = 290;
+  ENVS.forEach((e, i) => {
+    const x = sx + i * (cw + gap), open = envOpen(e), r = save.envs[e.id];
+    roundRect(x, y + 6, cw, ch, 18); fillOut('#2a1a55', 4);
+    roundRect(x, y, cw, ch, 18); fillOut(open && e.ready ? '#5a3fb0' : '#3d2c74', 4);
+    ctx.save(); roundRect(x + 10, y + 10, cw - 20, 140, 12); ctx.clip(); drawThumb(e.id, x + 10, y + 10, cw - 20, 140); ctx.restore();
+    roundRect(x + 10, y + 10, cw - 20, 140, 12); ctx.lineWidth = 4; ctx.strokeStyle = OUT; ctx.stroke();
+    label((i + 1) + '. ' + e.name.toUpperCase(), x + cw / 2, y + 180, e.name.length > 13 ? 17 : 19, '#ffffff');
+    for (let k = 0; k < 3; k++) label('★', x + cw / 2 - 34 + k * 34, y + 218, 30, r && r.stars > k ? '#ffd34a' : 'rgba(255,255,255,0.22)', 'center', 4);
+    let sub;
+    if (!open) sub = 'Supera la notte in ' + ENVS.find(q => q.id === e.need).name;
+    else if (!e.ready) sub = 'In arrivo!';
+    else sub = r && r.best ? (r.wins ? 'Alba raggiunta ' + r.wins + (r.wins > 1 ? ' volte' : ' volta') : 'Record: ' + clockAt(r.best)) : 'Si parte da qui';
+    wrapOut(sub, x + cw / 2, y + 250, cw - 24, 19, 15);
+    if (!open) { ctx.fillStyle = 'rgba(20,8,50,0.5)'; roundRect(x + 10, y + 10, cw - 20, 140, 12); ctx.fill(); drawLock(x + cw / 2, y + 80); }
+    if (open && e.ready) buttons.push({ x, y, w: cw, h: ch, fn: () => startFromInput() });
+  });
+  button3d(W / 2 - 170, 492, 340, 74, 'GIOCA', 38, () => startFromInput());
+  label('Muoviti con frecce, WASD o dito: armi e oggetti colpiscono da soli.', W / 2, 612, 18, '#ffffff', 'center', 4);
+  label('Stelle: arrivi alle 3:00 · batti la Regina · alba con metà pazienza', W / 2, 642, 16, '#ffd34a', 'center', 4);
+  label('Prototipo v0.7.4 · AI Game Studio', W / 2, H - 16, 14, 'rgba(255,255,255,0.8)', 'center', 3);
+}
+function clockAt(sec) { const mins = 23 * 60 + Math.floor(sec / NIGHT * 8 * 60); return String(Math.floor(mins / 60) % 24).padStart(2, '0') + ':' + String(mins % 60 - mins % 5).padStart(2, '0'); }
+function drawLock(cx, cy) {
+  ctx.beginPath(); ctx.arc(cx, cy - 12, 18, Math.PI, 0); ctx.lineWidth = 9; ctx.strokeStyle = OUT; ctx.stroke(); ctx.lineWidth = 5; ctx.strokeStyle = '#c9d2e0'; ctx.stroke();
+  roundRect(cx - 28, cy - 12, 56, 42, 8); fillOut('#ffd34a', 5); ctx.fillStyle = OUT; ctx.beginPath(); ctx.arc(cx, cy + 6, 6, 0, Math.PI * 2); ctx.fill();
+}
+// small illustrated preview of each environment
+function drawThumb(id, x, y, w, h) {
+  const g = (y0, y1, c0, c1) => { const gr = ctx.createLinearGradient(0, y0, 0, y1); gr.addColorStop(0, c0); gr.addColorStop(1, c1); return gr; };
+  const box = (bx, by, bw, bh, c) => { ctx.fillStyle = c; ctx.fillRect(bx, by, bw, bh); };
+  const circ = (cx, cy, r, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill(); };
+  const mosq = (mx, my) => { circ(mx, my, 3, '#2b2b3a'); ctx.fillStyle = 'rgba(230,246,255,0.85)'; ctx.beginPath(); ctx.ellipse(mx - 3, my - 4, 4, 2.4, -0.5, 0, 6.3); ctx.ellipse(mx + 3, my - 4, 4, 2.4, 0.5, 0, 6.3); ctx.fill(); };
+  if (id === 'camera') {
+    box(x, y, w, h, '#8b6cc7'); box(x, y + h * 0.55, w, h * 0.45, '#eab066');
+    ctx.strokeStyle = '#9c5a2a'; ctx.lineWidth = 2; for (let yy = y + h * 0.55 + 12; yy < y + h; yy += 12) { ctx.beginPath(); ctx.moveTo(x, yy); ctx.lineTo(x + w, yy); ctx.stroke(); }
+    box(x + 24, y + 16, 64, 46, '#ffffff'); box(x + 28, y + 20, 56, 38, '#24306b'); circ(x + 70, y + 32, 7, '#fff6c8');
+    box(x + 118, y + 58, 74, 52, '#ff9f43'); box(x + 118, y + 52, 74, 14, '#fdf6ea'); box(x + 112, y + 40, 8, 70, '#8a4e2b');
+    circ(x + 104, y + 50, 14, 'rgba(255,200,90,0.5)'); mosq(x + 56, y + 80); mosq(x + 90, y + 70); mosq(x + 40, y + 100);
+  } else if (id === 'balcone') {
+    box(x, y, w, h, g(y, y + h, '#1d1f4a', '#5a3f8a'));
+    for (const [bx, bw, bh] of [[0, 34, 70], [30, 28, 96], [56, 40, 60], [94, 30, 84], [122, 44, 104], [164, 40, 72]]) { box(x + bx, y + h - bh - 26, bw, bh, '#2c2550'); ctx.fillStyle = '#ffd34a'; for (let wy = y + h - bh - 18; wy < y + h - 34; wy += 14) for (let wx = x + bx + 5; wx < x + bx + bw - 6; wx += 10) if ((wx * 7 + wy * 3) % 5 < 2) ctx.fillRect(wx, wy, 5, 6); }
+    box(x, y + h - 26, w, 26, '#8a8fa8'); ctx.strokeStyle = '#1d1530'; ctx.lineWidth = 3; for (let rx = x + 6; rx < x + w; rx += 14) { ctx.beginPath(); ctx.moveTo(rx, y + h - 26); ctx.lineTo(rx, y + h - 50); ctx.stroke(); }
+    ctx.beginPath(); ctx.moveTo(x, y + h - 50); ctx.lineTo(x + w, y + h - 50); ctx.stroke();
+    box(x + 18, y + h - 44, 20, 18, '#c77a3d'); circ(x + 28, y + h - 50, 12, '#3fae5a'); circ(x + 186, y + 20, 10, '#fff6c8'); mosq(x + 120, y + 40); mosq(x + 80, y + 56);
+  } else if (id === 'campeggio') {
+    box(x, y, w, h, g(y, y + h, '#0f2440', '#1f4a3a')); box(x, y + h - 34, w, 34, '#2f6b3a');
+    for (let i = 0; i < 26; i++) circ(x + (i * 53) % w, y + (i * 29) % 60, 1.3, '#ffffff');
+    for (const tx of [10, 176]) { ctx.fillStyle = '#163d2a'; ctx.beginPath(); ctx.moveTo(x + tx, y + h - 30); ctx.lineTo(x + tx + 18, y + 30); ctx.lineTo(x + tx + 36, y + h - 30); ctx.fill(); }
+    ctx.fillStyle = '#ff9f43'; ctx.beginPath(); ctx.moveTo(x + 52, y + h - 30); ctx.lineTo(x + 92, y + 40); ctx.lineTo(x + 132, y + h - 30); ctx.fill(); ctx.fillStyle = '#7a3d1e'; ctx.beginPath(); ctx.moveTo(x + 84, y + h - 30); ctx.lineTo(x + 92, y + 70); ctx.lineTo(x + 100, y + h - 30); ctx.fill();
+    circ(x + 158, y + h - 40, 14, 'rgba(255,170,60,0.45)'); circ(x + 158, y + h - 38, 7, '#ffb020'); mosq(x + 150, y + 50); mosq(x + 130, y + 66);
+  } else if (id === 'spiaggia') {
+    box(x, y, w, h, g(y, y + h * 0.5, '#3a2a7a', '#ff8a6b')); circ(x + 150, y + h * 0.5, 22, '#ffd36b');
+    box(x, y + h * 0.5, w, h * 0.22, '#3a7bd5'); ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 2; for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(x + 10 + i * 60, y + h * 0.6); ctx.lineTo(x + 40 + i * 60, y + h * 0.6); ctx.stroke(); }
+    box(x, y + h * 0.72, w, h * 0.28, '#f3d08a'); box(x + 62, y + 52, 4, 70, '#6b3d1e');
+    ctx.beginPath(); ctx.moveTo(x + 24, y + 58); ctx.quadraticCurveTo(x + 64, y + 22, x + 104, y + 58); ctx.closePath(); ctx.fillStyle = '#ff6b6b'; ctx.fill(); ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.moveTo(x + 52, y + 58); ctx.quadraticCurveTo(x + 64, y + 22, x + 76, y + 58); ctx.fill();
+    mosq(x + 130, y + 30); mosq(x + 170, y + 44);
+  } else {
+    box(x, y, w, h, g(y, y + h, '#1a1440', '#4a2a6a')); box(x, y + h - 22, w, 22, '#7a5a3a');
+    for (const [sx0, c] of [[14, '#ff6b6b'], [118, '#3fa7d6']]) { box(x + sx0, y + 66, 70, 46, '#fdf6ea'); for (let k = 0; k < 5; k++) box(x + sx0 + k * 14, y + 56, 7, 14, c); box(x + sx0, y + 52, 70, 6, c); }
+    ctx.strokeStyle = '#1d1530'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, y + 24); ctx.quadraticCurveTo(x + w / 2, y + 56, x + w, y + 24); ctx.stroke();
+    const cols = ['#ffd34a', '#ff6b6b', '#7dffa0', '#7ec8f0'];
+    for (let i = 0; i <= 10; i++) { const tt = i / 10, lx = x + tt * w, ly = y + 24 + Math.sin(tt * Math.PI) * 30 * (1 - 0) * 0.55 + 2; circ(lx, ly + 4, 5, cols[i % 4]); }
+    mosq(x + 100, y + 36); mosq(x + 70, y + 96);
+  }
 }
 
 // ============ loop (delta time, independent of refresh rate) ============
@@ -943,7 +1037,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-window.__zz = { get plasters() { return plasters; }, infoDone, placeObj, arrangeDone, get bag() { return P.bag; }, get placed() { return placed; }, step: dt => update(dt), keys, get boss() { return boss; }, get levelChoices() { return levelChoices; }, get state() { return state; }, get P() { return P; }, get t() { return t; }, set t(v) { t = v; }, newGame, choose, get mosq() { return mosq; } };
+window.__zz = { forceWin: () => { P.bagOpen = true; boss = null; bossDone = true; t = NIGHT - 0.01; }, get plasters() { return plasters; }, infoDone, placeObj, arrangeDone, get bag() { return P.bag; }, get placed() { return placed; }, step: dt => update(dt), keys, get boss() { return boss; }, get levelChoices() { return levelChoices; }, get state() { return state; }, get P() { return P; }, get t() { return t; }, set t(v) { t = v; }, newGame, choose, get mosq() { return mosq; } };
 }
 </script>
 </body>
