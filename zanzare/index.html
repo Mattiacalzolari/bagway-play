@@ -7,7 +7,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Zanzare d'estate – prototipo v0.7.4</title>
+<title>Zanzare d'estate – prototipo v0.8</title>
 <meta name="claude:search" content="Prototipo giocabile di Zanzare d'estate, un gioco d'azione in stile Vampire Survivors in 3D cartoon con contorni spessi e telecamera inclinata. Di notte in una camera da letto d'estate il giocatore si muove mentre spray, racchetta e ciabatta colpiscono da sole le zanzare; dopo tre minuti trova uno zaino con zampirone, candela e ventilatore e a ogni salita di livello può posarli o spostarli nella stanza, e le armi al livello massimo si evolvono, raccoglie lucciole per salire di livello e deve resistere fino all'alba.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Lilita+One&display=swap" rel="stylesheet">
@@ -101,11 +101,28 @@ const envRec = id => save.envs[id] || (save.envs[id] = { stars: 0, best: 0, wins
 const envOpen = e => !e.need || (save.envs[e.need] && save.envs[e.need].wins > 0);
 // 3 stars per night: reach 3:00 (the backpack) · beat the Queen at dawn · dawn with at least half your patience
 function nightStars() { return (t >= BAG_AT ? 1 : 0) + (won ? 1 : 0) + (won && P.hp >= P.hpMax / 2 ? 1 : 0); }
-let lastStars = 0, newUnlock = null;
+let lastStars = 0, newUnlock = null, lastCoins = null;
+// shop: permanent upgrades, 5 steps each (prices tuned so the 3rd game already buys something)
+const SHOP = [
+  { id: 'pazienza', name: 'Pazienza', icon: 'pigiama',   what: '+1 pazienza a inizio notte' },
+  { id: 'velocita', name: 'Velocità', icon: 'infradito', what: '+4% velocità di corsa' },
+  { id: 'calamita', name: 'Calamita', icon: 'lucciole',  what: 'Raccogli lucciole da più lontano' },
+  { id: 'armi',     name: 'Armi rapide', icon: 'spray',  what: 'Tutte le armi colpiscono più spesso' }
+];
+const PRICES = [40, 80, 140, 220, 320];
+const upLv = id => (save.up && save.up[id]) || 0;
+function buy(it) {
+  const lv = upLv(it.id); if (lv >= 5 || (save.coins || 0) < PRICES[lv]) return;
+  save.coins -= PRICES[lv]; save.up = save.up || {}; save.up[it.id] = lv + 1; writeSave(); shopMsg = { text: it.name + ' livello ' + (lv + 1) + '!', t: 1.6 };
+}
+let shopMsg = null;
 function recordNight() {
   const r = envRec('camera'); lastStars = nightStars();
   const wasOpen = envOpen(ENVS[1]);
   r.stars = Math.max(r.stars, lastStars); r.best = Math.max(r.best, Math.round(t)); if (won) r.wins++;
+  const kills = report.kills.comune + report.kills.tigre + report.kills.zanzarone + report.kills.regina;
+  lastCoins = { time: Math.round(t / 6), kills: Math.floor(kills / 20), dawn: won ? 20 : 0 };   // coins come even when you lose
+  lastCoins.total = lastCoins.time + lastCoins.kills + lastCoins.dawn; save.coins = (save.coins || 0) + lastCoins.total;
   newUnlock = !wasOpen && envOpen(ENVS[1]) ? ENVS[1] : null;
   writeSave();
 }
@@ -160,6 +177,8 @@ function newGame() {
   P = { x: 560, y: 420, r: 18, sp: 230, face: 0, hpMax: 10, hp: 10, inv: 0, xp: 0, lvl: 1, next: 5, pick: 95, bumps: [],
         w: { spray: 1, racchetta: 0, ciabatta: 0, zampirone: 0, ventilatore: 0, citronella: 0, pigiama: 0, infradito: 0, lucciole: 0, cerotti: 0, evoSpray: 0, evoRacchetta: 0, evoCiabatta: 0, evoZampirone: 0 },
         cd: { spray: 0.3, ciabatta: 1, nebbia: 3 }, angle: 0, bag: [], bagOpen: false };
+  // permanent upgrades from the shop
+  P.hpMax += upLv('pazienza'); P.hp = P.hpMax; P.sp *= 1 + 0.04 * upLv('velocita'); P.pick *= 1 + 0.15 * upLv('calamita'); P.cdMul = 1 - 0.05 * upLv('armi');
   mosq = []; drops = []; fx = []; shots = []; waves = []; clouds = []; placed = []; plasters = [];
   report = { kills: { comune: 0, tigre: 0, zanzarone: 0, regina: 0 }, bites: { comune: 0, tigre: 0, zanzarone: 0, regina: 0 }, byWeapon: {}, picks: [] };
   boss = null; bossDone = false;
@@ -393,14 +412,14 @@ function update(dt) {
         const ev = P.w.evoSpray, a = Math.atan2(tg.y - P.y, tg.x - P.x), half = 0.32 + 0.06 * P.w.spray + (ev ? 0.15 : 0), range = 210 + 25 * P.w.spray + (ev ? 90 : 0), dmg = ev ? 3 : P.w.spray >= 3 ? 2 : 1;
         for (const m of mosq) { const dd = Math.sqrt(dist2(m, P)); if (dd > range) continue; let da = Math.atan2(m.y - P.y, m.x - P.x) - a; da = Math.atan2(Math.sin(da), Math.cos(da)); if (Math.abs(da) < half) hit(m, dmg, 'spray'); }
         for (let i = 0; i < 26; i++) { const aa = a + rand(-half, half), s = rand(180, 420); fx.push({ kind: 'mist', x: P.x + Math.cos(a) * 20, y: P.y + Math.sin(a) * 20, vx: Math.cos(aa) * s, vy: Math.sin(aa) * s, life: range / s, t: 0 }); }
-        P.cd.spray = P.w.evoSpray ? 0.3 : Math.max(0.35, 1.0 - 0.1 * P.w.spray);
+        P.cd.spray = (P.w.evoSpray ? 0.3 : Math.max(0.35, 1.0 - 0.1 * P.w.spray)) * P.cdMul;
       } else P.cd.spray = 0.15;
     }
   }
   // racchetta: orbiting
   if (P.w.racchetta) {
     const ev = P.w.evoRacchetta;
-    P.angle += dt * (2.6 + 0.35 * P.w.racchetta) * (ev ? 1.5 : 1);
+    P.angle += dt * (2.6 + 0.35 * P.w.racchetta) * (ev ? 1.5 : 1) / P.cdMul;
     const { n, R, hr } = racketLayout();
     for (let i = 0; i < n; i++) {
       const a = P.angle + i * Math.PI * 2 / n, hx = P.x + Math.cos(a) * R, hy = P.y + Math.sin(a) * R;
@@ -414,7 +433,7 @@ function update(dt) {
       const tg = target(); const n = P.w.evoCiabatta ? 5 : Math.min(3, Math.ceil(P.w.ciabatta / 2));
       const base = tg ? Math.atan2(tg.y - P.y, tg.x - P.x) : P.face;
       for (let i = 0; i < n; i++) { const a = base + (i - (n - 1) / 2) * 0.5; shots.push({ x: P.x, y: P.y, a, sp: 520 + 40 * P.w.ciabatta, out: 0, back: false, rot: 0, hits: new Set() }); }
-      P.cd.ciabatta = 1.6;
+      P.cd.ciabatta = 1.6 * P.cdMul;
     }
   }
   for (const s of shots) {
@@ -426,7 +445,7 @@ function update(dt) {
   shots = shots.filter(s => !s.done);
   // ventilatore: each placed fan sends push waves
   const vMax = 230 + 20 * P.w.ventilatore;
-  for (const f of placed) if (f.type === 'ventilatore') { f.cd -= dt; if (f.cd <= 0) { waves.push({ x: f.x, y: f.y, R: 20, max: vMax, hit: new Set() }); f.cd = Math.max(1.6, 3.4 - 0.35 * P.w.ventilatore); } }
+  for (const f of placed) if (f.type === 'ventilatore') { f.cd -= dt; if (f.cd <= 0) { waves.push({ x: f.x, y: f.y, R: 20, max: vMax, hit: new Set() }); f.cd = Math.max(1.6, 3.4 - 0.35 * P.w.ventilatore) * P.cdMul; } }
   for (const wv of waves) {
     wv.R += 420 * dt;
     for (const m of mosq) { if (wv.hit.has(m)) continue; const d = Math.sqrt((m.x - wv.x) ** 2 + (m.y - wv.y) ** 2); if (d < wv.R && d > wv.R - 40) { wv.hit.add(m); const k = 380 / (m.type === 'regina' ? 10 : m.type === 'zanzarone' ? 3 : 1); m.kx = (m.x - wv.x) / (d || 1) * k; m.ky = (m.y - wv.y) / (d || 1) * k; hit(m, 1, 'ventilatore'); } }
@@ -653,7 +672,7 @@ function toScreen(x, y, h) { tmpV.set(wx(x), h, wz(y)).project(camera); return {
 function render3D() {
   const now = performance.now() / 1000;
   // player
-  const playing = P && state !== 'title';
+  const playing = P && state !== 'title' && state !== 'shop';
   player.visible = !!playing;
   if (playing) {
     const moving = Math.hypot(P.vx || 0, P.vy || 0) > 5;
@@ -735,6 +754,7 @@ function label(text, x, y, size, fill = '#fff', align = 'center', lw) {
 function draw() {
   render3D();
   ctx.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+  if (state === 'shop') { drawShop(); return; }
   if (state === 'title' || !P) { drawTitle(); return; }
   if (state === 'arrange') { drawArrange(); return; }
   if (state === 'info') { drawHud(); drawInfo(); return; }
@@ -839,6 +859,9 @@ function drawIcon(k, cx, cy, s) {
       ctx.save(); ctx.rotate(-0.6); rr(-46, -15, 92, 30, 15); o('#f2c79a'); rr(-14, -12, 28, 24, 5); o('#fff3e0', 4);
       ctx.fillStyle = '#c98a54'; for (const x of [-34, -26, 26, 34]) for (const y of [-5, 5]) { circ(x, y, 2); ctx.fill(); } ctx.restore();
       ctx.fillStyle = '#7dffa0'; ctx.font = `bold 30px ${FONT}`; ctx.textAlign = 'center'; ctx.lineWidth = 6; ctx.strokeStyle = OUT; ctx.strokeText('+1', 28, -26); ctx.fillText('+1', 28, -26); break;
+    case 'moneta':
+      circ(0, 0, 40); o('#ffc62a', 7); circ(0, 0, 28); ctx.lineWidth = 4; ctx.strokeStyle = '#d99a12'; ctx.stroke();
+      ctx.fillStyle = '#fff3b0'; ctx.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 9 : 20; ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); } ctx.closePath(); ctx.fill(); break;
     case 'plus':
       rr(-12, -40, 24, 80, 8); o('#5cc96a'); rr(-40, -12, 80, 24, 8); o('#5cc96a'); rr(-10, -10, 20, 20, 0); ctx.fillStyle = '#5cc96a'; ctx.fill(); break;
     case 'move':
@@ -948,8 +971,9 @@ function drawEnd() {
   label(`Zanzare schiacciate: ${kills}  ·  punture: ${report.bites.comune + report.bites.tigre + report.bites.zanzarone + report.bites.regina}`, W / 2, y + 236, 18, '#ffffff', 'center', 4);
   const best = Object.entries(report.byWeapon).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${WEAPONS[k] ? WEAPONS[k].name : k} ${v}`).slice(0, 3).join('  ·  ');
   label('Armi migliori: ' + (best || '—'), W / 2, y + 266, 18, '#ffd34a', 'center', 4);
-  if (newUnlock) { roundRect(W / 2 - 280, y + 288, 560, 46, 14); fillOut('#ffb020', 4); label('SBLOCCATO: ' + newUnlock.name.toUpperCase() + ' (in arrivo)', W / 2, y + 319, 20, '#ffffff'); }
-  else if (!won) label(t < BAG_AT ? 'Consiglio: muoviti in cerchio, non fermarti negli angoli.' : 'Consiglio: metti gli oggetti vicino a finestra e porta.', W / 2, y + 316, 17, '#ffffff', 'center', 4);
+  if (lastCoins) { drawIcon('moneta', W / 2 - 150, y + 300, 34); label('+' + lastCoins.total + ' monetine', W / 2 - 50, y + 310, 24, '#ffd34a'); label(`tempo ${lastCoins.time} · zanzare ${lastCoins.kills}` + (lastCoins.dawn ? ` · alba ${lastCoins.dawn}` : ''), W / 2 + 140, y + 310, 15, '#ffffff', 'center', 3); }
+  if (newUnlock) { roundRect(W / 2 - 280, y + 330, 560, 40, 14); fillOut('#ffb020', 4); label('SBLOCCATO: ' + newUnlock.name.toUpperCase() + ' (in arrivo)', W / 2, y + 358, 19, '#ffffff'); }
+  else if (!won) label(t < BAG_AT ? 'Consiglio: muoviti in cerchio e passa dal NEGOZIO nel menu.' : 'Consiglio: oggetti vicino a finestra e porta, e passa dal NEGOZIO.', W / 2, y + 354, 17, '#ffffff', 'center', 4);
   buttons = [];
   button3d(W / 2 - 250, y + h - 92, 240, 62, 'RIGIOCA', 28, () => newGame());
   button3d(W / 2 + 10, y + h - 92, 240, 62, 'MENU', 28, () => { state = 'title'; }, '#7d6bd6', '#5442a8');
@@ -977,10 +1001,38 @@ function drawTitle() {
     if (!open) { ctx.fillStyle = 'rgba(20,8,50,0.5)'; roundRect(x + 10, y + 10, cw - 20, 140, 12); ctx.fill(); drawLock(x + cw / 2, y + 80); }
     if (open && e.ready) buttons.push({ x, y, w: cw, h: ch, fn: () => startFromInput() });
   });
-  button3d(W / 2 - 170, 492, 340, 74, 'GIOCA', 38, () => startFromInput());
+  button3d(W / 2 - 290, 492, 320, 74, 'GIOCA', 38, () => startFromInput());
+  button3d(W / 2 + 50, 492, 240, 74, 'NEGOZIO', 28, () => { state = 'shop'; }, '#5cc96a', '#3a8f47');
+  coinBadge(W - 150, 24);
   label('Muoviti con frecce, WASD o dito: armi e oggetti colpiscono da soli.', W / 2, 612, 18, '#ffffff', 'center', 4);
   label('Stelle: arrivi alle 3:00 · batti la Regina · alba con metà pazienza', W / 2, 642, 16, '#ffd34a', 'center', 4);
-  label('Prototipo v0.7.4 · AI Game Studio', W / 2, H - 16, 14, 'rgba(255,255,255,0.8)', 'center', 3);
+  label('Prototipo v0.8 · AI Game Studio', W / 2, H - 16, 14, 'rgba(255,255,255,0.8)', 'center', 3);
+}
+function coinBadge(x, y) { roundRect(x, y, 132, 46, 23); fillOut('rgba(40,24,80,0.9)', 4); drawIcon('moneta', x + 24, y + 23, 34); label(String(save.coins || 0), x + 84, y + 34, 26, '#ffd34a'); }
+function drawShop() {
+  ctx.fillStyle = 'rgba(20,8,50,0.78)'; ctx.fillRect(0, 0, W, H);
+  buttons = [];
+  label('NEGOZIO', W / 2, 82, 56, '#ffd34a', 'center', 10);
+  label('Potenziamenti per sempre: valgono in tutte le notti', W / 2, 122, 20, '#ffffff', 'center', 4);
+  coinBadge(W - 150, 24);
+  const cw = 270, gap = 20, sx = W / 2 - (SHOP.length * cw + (SHOP.length - 1) * gap) / 2, y = 160, ch = 330;
+  SHOP.forEach((it, i) => {
+    const x = sx + i * (cw + gap), lv = upLv(it.id), price = PRICES[lv], can = lv < 5 && (save.coins || 0) >= price;
+    roundRect(x, y + 6, cw, ch, 18); fillOut('#2a1a55', 4); roundRect(x, y, cw, ch, 18); fillOut('#5a3fb0', 4);
+    drawIcon(it.icon, x + cw / 2, y + 66, 86);
+    label(it.name.toUpperCase(), x + cw / 2, y + 140, 26, '#ffffff');
+    wrapOut(it.what, x + cw / 2, y + 172, cw - 30, 21, 16);
+    for (let k = 0; k < 5; k++) { roundRect(x + cw / 2 - 80 + k * 34, y + 214, 26, 16, 6); fillOut(k < lv ? '#ffd34a' : 'rgba(255,255,255,0.2)', 3); }
+    label(lv ? 'Livello ' + lv + ' di 5' : 'Non ancora preso', x + cw / 2, y + 252, 15, 'rgba(255,255,255,0.85)', 'center', 3);
+    if (lv >= 5) label('AL MASSIMO', x + cw / 2, y + ch - 32, 24, '#ffd34a');
+    else {
+      button3d(x + 30, y + ch - 66, cw - 60, 52, '', 22, () => buy(it), can ? '#ffd34a' : '#8a7fa8', can ? '#d99a12' : '#5a5070');
+      drawIcon('moneta', x + cw / 2 - 40, y + ch - 42, 30); label(String(price), x + cw / 2 + 14, y + ch - 31, 26, '#ffffff');
+    }
+  });
+  if (shopMsg) { shopMsg.t -= 1 / 60; label(shopMsg.text, W / 2, 540, 26, '#7dffa0'); if (shopMsg.t <= 0) shopMsg = null; }
+  else label('Le monetine arrivano a fine notte, anche quando perdi.', W / 2, 540, 18, '#ffffff', 'center', 4);
+  button3d(W / 2 - 130, 580, 260, 66, 'MENU', 28, () => { state = 'title'; }, '#7d6bd6', '#5442a8');
 }
 function clockAt(sec) { const mins = 23 * 60 + Math.floor(sec / NIGHT * 8 * 60); return String(Math.floor(mins / 60) % 24).padStart(2, '0') + ':' + String(mins % 60 - mins % 5).padStart(2, '0'); }
 function drawLock(cx, cy) {
@@ -1037,7 +1089,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-window.__zz = { forceWin: () => { P.bagOpen = true; boss = null; bossDone = true; t = NIGHT - 0.01; }, get plasters() { return plasters; }, infoDone, placeObj, arrangeDone, get bag() { return P.bag; }, get placed() { return placed; }, step: dt => update(dt), keys, get boss() { return boss; }, get levelChoices() { return levelChoices; }, get state() { return state; }, get P() { return P; }, get t() { return t; }, set t(v) { t = v; }, newGame, choose, get mosq() { return mosq; } };
+window.__zz = { get save() { return save; }, buy, SHOP, forceWin: () => { P.bagOpen = true; boss = null; bossDone = true; t = NIGHT - 0.01; }, get plasters() { return plasters; }, infoDone, placeObj, arrangeDone, get bag() { return P.bag; }, get placed() { return placed; }, step: dt => update(dt), keys, get boss() { return boss; }, get levelChoices() { return levelChoices; }, get state() { return state; }, get P() { return P; }, get t() { return t; }, set t(v) { t = v; }, newGame, choose, get mosq() { return mosq; } };
 }
 </script>
 </body>
