@@ -7,7 +7,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Zanzare d'estate – prototipo v0.8</title>
+<title>Zanzare d'estate – prototipo v0.8.1</title>
 <meta name="claude:search" content="Prototipo giocabile di Zanzare d'estate, un gioco d'azione in stile Vampire Survivors in 3D cartoon con contorni spessi e telecamera inclinata. Di notte in una camera da letto d'estate il giocatore si muove mentre spray, racchetta e ciabatta colpiscono da sole le zanzare; dopo tre minuti trova uno zaino con zampirone, candela e ventilatore e a ogni salita di livello può posarli o spostarli nella stanza, e le armi al livello massimo si evolvono, raccoglie lucciole per salire di livello e deve resistere fino all'alba.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Lilita+One&display=swap" rel="stylesheet">
@@ -112,14 +112,15 @@ const SHOP = [
 const PRICES = [40, 80, 140, 220, 320];
 const upLv = id => (save.up && save.up[id]) || 0;
 function buy(it) {
-  const lv = upLv(it.id); if (lv >= 5 || (save.coins || 0) < PRICES[lv]) return;
+  const lv = upLv(it.id); if (lv >= 5) return;
+  if ((save.coins || 0) < PRICES[lv]) { shopMsg = { text: 'Ti servono ancora ' + (PRICES[lv] - (save.coins || 0)) + ' monetine', t: 1.8, bad: true }; return; }
   save.coins -= PRICES[lv]; save.up = save.up || {}; save.up[it.id] = lv + 1; writeSave(); shopMsg = { text: it.name + ' livello ' + (lv + 1) + '!', t: 1.6 };
 }
-let shopMsg = null;
+let shopMsg = null, exitAsk = false, menuMsg = null;
 function recordNight() {
   const r = envRec('camera'); lastStars = nightStars();
   const wasOpen = envOpen(ENVS[1]);
-  r.stars = Math.max(r.stars, lastStars); r.best = Math.max(r.best, Math.round(t)); if (won) r.wins++;
+  r.stars = Math.max(r.stars, lastStars); r.best = Math.max(r.best, won ? NIGHT : Math.min(Math.floor(t), NIGHT - 5)); if (won) r.wins++;
   const kills = report.kills.comune + report.kills.tigre + report.kills.zanzarone + report.kills.regina;
   lastCoins = { time: Math.round(t / 6), kills: Math.floor(kills / 20), dawn: won ? 20 : 0 };   // coins come even when you lose
   lastCoins.total = lastCoins.time + lastCoins.kills + lastCoins.dawn; save.coins = (save.coins || 0) + lastCoins.total;
@@ -191,19 +192,21 @@ window.addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; if (
 window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
 const joy = { on: false, ox: 0, oy: 0, x: 0, y: 0, id: null };
 function toWorld(e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) / scale, y: (e.clientY - r.top) / scale }; }
-let buttons = [];
+let buttons = [], buttonsFor = null;
 cv.addEventListener('pointerdown', e => {
   const p = toWorld(e); audioResume();
-  for (const b of buttons) if (p.x > b.x && p.x < b.x + b.w && p.y > b.y && p.y < b.y + b.h) { b.fn(); return; }
+  if (buttonsFor === state) for (const b of buttons) if (p.x > b.x && p.x < b.x + b.w && p.y > b.y && p.y < b.y + b.h) { b.fn(); return; }   // only buttons drawn for the current screen
   if (state === 'arrange') { arrangeTap(p.x, p.y); return; }
   if (state === 'play' && !joy.on) { joy.on = true; joy.id = e.pointerId; joy.ox = p.x; joy.oy = p.y; joy.x = p.x; joy.y = p.y; cv.setPointerCapture(e.pointerId); }
 });
 cv.addEventListener('pointermove', e => { if (joy.on && e.pointerId === joy.id) { const p = toWorld(e); joy.x = p.x; joy.y = p.y; } });
 const endJoy = e => { if (e.pointerId === joy.id) joy.on = false; };
 cv.addEventListener('pointerup', endJoy); cv.addEventListener('pointercancel', endJoy);
-document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') state = 'pause'; });
+const releaseInput = () => { for (const k in keys) keys[k] = false; joy.on = false; };
+document.addEventListener('visibilitychange', () => { releaseInput(); if (document.hidden && state === 'play') state = 'pause'; });
+window.addEventListener('blur', releaseInput);
 try { matchMedia('(orientation: portrait) and (max-width: 820px)').addEventListener('change', e => { if (e.matches && state === 'play') state = 'pause'; }); } catch (e) { }   // phone turned upright: pause
-function togglePause() { if (state === 'play') state = 'pause'; else if (state === 'pause') state = 'play'; }
+function togglePause() { if (state === 'play') { state = 'pause'; exitAsk = false; } else if (state === 'pause') state = 'play'; }
 function startFromInput() { audioResume(); newGame(); }
 // ---- placing household objects (setup phase, or from the backpack during the night)
 function validSpot(x, y) { return x > ROOM.x + 20 && x < ROOM.x + ROOM.w - 20 && y > ROOM.y + 20 && y < ROOM.y + ROOM.h - 20 && !(x > BED.x - 10 && x < BED.x + BED.w + 10 && y > BED.y - 50 && y < BED.y + BED.h + 10); }
@@ -274,7 +277,7 @@ function hit(m, dmg, src) {
   m.hp -= dmg; m.flash = 0.08;
   if (m.hp <= 0) {
     m.dead = true; report.kills[m.type]++; report.byWeapon[src] = (report.byWeapon[src] || 0) + 1;
-    drops.push({ x: m.x, y: m.y, v: TYPES[m.type].xp, t: 0 });
+    if (drops.length < 80) drops.push({ x: m.x, y: m.y, v: TYPES[m.type].xp, t: 0 }); else drops[0].v += TYPES[m.type].xp;   // cap: merge into the oldest
     if (P.w.cerotti && Math.random() < [0, 0.01, 0.018, 0.028][P.w.cerotti]) plasters.push({ x: m.x + 12, y: m.y, t: 0 });   // a plaster to pick up
     for (let i = 0; i < 6; i++) fx.push({ kind: src === 'racchetta' ? 'spark' : 'puff', x: m.x, y: m.y, vx: rand(-60, 60), vy: rand(-60, 60), life: 0.35, t: 0 });
     if (src === 'racchetta') zap();
@@ -462,7 +465,8 @@ function update(dt) {
   clouds = clouds.filter(c => c.t < c.life);
   waves = waves.filter(wv => wv.R < wv.max);
 
-  mosq = mosq.filter(m => !m.dead && m.x > -60 && m.x < W + 60 && m.y > -60 && m.y < H + 60);
+  if (boss && !boss.dead) { boss.x = clamp(boss.x, ROOM.x + 30, ROOM.x + ROOM.w - 30); boss.y = clamp(boss.y, ROOM.y + 20, ROOM.y + ROOM.h - 30); }
+  mosq = mosq.filter(m => !m.dead && (m === boss || (m.x > -60 && m.x < W + 60 && m.y > -60 && m.y < H + 60)));
 
   // --- fireflies (xp)
   for (const d of drops) {
@@ -472,7 +476,7 @@ function update(dt) {
     if (dd < P.r + 6) { d.got = true; P.xp += d.v; }
   }
   drops = drops.filter(d => !d.got);
-  for (const c of plasters) { c.t += dt; if (dist2(c, P) < (P.r + 22) ** 2) { c.got = true; if (P.hp < P.hpMax) { P.hp++; if (P.bumps.length) P.bumps.pop(); } fx.push({ kind: 'heal', x: P.x, y: P.y, life: 0.9, t: 0 }); } }
+  for (const c of plasters) { c.t += dt; if (dist2(c, P) < (P.r + 22) ** 2) { c.got = true; if (P.hp < P.hpMax) { P.hp++; if (P.bumps.length) P.bumps.pop(); fx.push({ kind: 'heal', x: P.x, y: P.y, life: 0.9, t: 0 }); } } }
   plasters = plasters.filter(c => !c.got && c.t < 12);   // they vanish after 12 s
   if (P.xp >= P.next) { P.xp -= P.next; P.lvl++; P.next = Math.round(8 + P.lvl * 6); levelChoices = rollChoices();
     if (levelChoices.length) { state = 'level'; if (!seen.level) { seen.level = true; showInfo('SALI DI LIVELLO!', ['Hai raccolto abbastanza lucciole.', 'Ogni volta scegli un aiuto tra tre carte:'], [['spray', 'Arma', 'colpisce da sola'], ['zampirone', 'Oggetto', 'lo posi a terra'], ['pigiama', 'Bonus', 'ti rende più forte']], 'Tu devi solo muoverti ed evitare le punture.', 'SCEGLI', 'level'); } } }
@@ -744,7 +748,7 @@ function demo(now) { const out = []; for (let i = 0; i < 6; i++) out.push({ type
 // ============ 2D overlay: HUD and menus (chunky cartoon style) ============
 const OUT = '#1d1530';
 const FONT = '"Lilita One", "Arial Black", system-ui, sans-serif';
-function roundRect(x, y, w, h, r) { r = Math.min(r, w / 2, h / 2); ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+function roundRect(x, y, w, h, r) { w = Math.max(0, w); h = Math.max(0, h); r = Math.max(0, Math.min(r, w / 2, h / 2)); ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
 function fillOut(fill, lw = 4) { ctx.fillStyle = fill; ctx.fill(); ctx.lineWidth = lw; ctx.strokeStyle = OUT; ctx.lineJoin = 'round'; ctx.stroke(); }
 function ell(x, y, rx, ry, rot = 0) { ctx.beginPath(); ctx.ellipse(x, y, Math.max(0.1, rx), Math.max(0.1, ry), rot, 0, Math.PI * 2); }
 function label(text, x, y, size, fill = '#fff', align = 'center', lw) {
@@ -752,6 +756,7 @@ function label(text, x, y, size, fill = '#fff', align = 'center', lw) {
   ctx.lineWidth = lw || Math.max(3, size / 5); ctx.strokeStyle = OUT; ctx.strokeText(text, x, y); ctx.fillStyle = fill; ctx.fillText(text, x, y);
 }
 function draw() {
+  buttonsFor = state;
   render3D();
   ctx.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0); ctx.clearRect(0, 0, W, H);
   if (state === 'shop') { drawShop(); return; }
@@ -785,7 +790,7 @@ function drawHud() {
   if (boss) { const k = clamp(boss.hp / TYPES.regina.hp, 0, 1); panel(W / 2 - 220, 162, 440, 40); label('ZANZARA REGINA', W / 2 - 205, 189, 16, '#ff9de0', 'left', 4); roundRect(W / 2 - 50, 172, 256, 20, 10); fillOut('#4a3a70', 3); if (k > 0) { roundRect(W / 2 - 50, 172, Math.max(20, 256 * k), 20, 10); fillOut('#e05ad0', 3); } }
   panel(12, 8, 312, 62);
   label('PAZIENZA', 26, 32, 16, '#ffffff', 'left', 4);
-  for (let i = 0; i < P.hpMax; i++) { roundRect(26 + i * 26, 40, 22, 20, 6); fillOut(i < P.hp ? '#ffd34a' : '#4a3a70', 3); }
+  const pw = Math.min(26, 286 / P.hpMax); for (let i = 0; i < P.hpMax; i++) { roundRect(26 + i * pw, 40, pw - 4, 20, Math.min(6, pw / 3)); fillOut(i < P.hp ? '#ffd34a' : '#4a3a70', pw > 14 ? 3 : 2); }
   panel(W - 324, 8, 312, 62);
   label('LIVELLO ' + P.lvl, W - 310, 32, 16, '#ffffff', 'left', 4);
   roundRect(W - 310, 40, 284, 20, 10); fillOut('#4a3a70', 3);
@@ -803,8 +808,8 @@ function drawHud() {
   const kills = report.kills.comune + report.kills.tigre + report.kills.zanzarone + report.kills.regina;
   label('ZANZARE ' + kills, 18, H - 18, 22, '#ffffff', 'left', 5);
   if (state === 'play') {
-    button3d(W - 236, H - 64, 104, 46, 'PAUSA', 18, () => state = 'pause', '#7d6bd6', '#5442a8');
-    button3d(W - 122, H - 64, 108, 46, muted ? 'AUDIO NO' : 'AUDIO SÌ', 16, () => { muted = !muted; }, '#7d6bd6', '#5442a8');
+    button3d(W - 300, H - 78, 140, 64, 'PAUSA', 22, () => { state = 'pause'; exitAsk = false; }, '#7d6bd6', '#5442a8');
+    button3d(W - 150, H - 78, 140, 64, muted ? 'AUDIO NO' : 'AUDIO SÌ', 19, () => { muted = !muted; }, '#7d6bd6', '#5442a8');
   }
   if (banner) { ctx.globalAlpha = clamp(banner.t, 0, 1); panel(W / 2 - 300, 100, 600, 50, banner.gold ? 'rgba(240,170,20,0.97)' : 'rgba(255,90,90,0.95)'); label(banner.text, W / 2, 134, 24, '#ffffff'); ctx.globalAlpha = 1; }
 }
@@ -887,7 +892,8 @@ function drawPause() {
     label(tx.length > 48 ? tx.slice(0, 46) + '…' : tx, cx + 62, cy + 48, 14, '#ffd34a', 'left', 3);
   });
   button3d(W / 2 - 250, y + bh - 76, 240, 58, 'RIPRENDI', 26, () => state = 'play');
-  button3d(W / 2 + 10, y + bh - 76, 240, 58, 'MENU', 26, () => { state = 'title'; }, '#7d6bd6', '#5442a8');
+  button3d(W / 2 + 10, y + bh - 76, 240, 58, exitAsk ? 'SICURO? ESCI' : 'MENU', exitAsk ? 22 : 26, () => { if (exitAsk) { state = 'title'; exitAsk = false; } else exitAsk = true; }, exitAsk ? '#ff6b6b' : '#7d6bd6', exitAsk ? '#c04040' : '#5442a8');
+  if (exitAsk) label('Uscendo perdi questa notte', W / 2 + 130, y + bh - 86, 14, '#ffb0b0', 'center', 3);
 }
 function drawInfo() {
   ctx.fillStyle = 'rgba(20,8,50,0.62)'; ctx.fillRect(0, 0, W, H);
@@ -1000,13 +1006,15 @@ function drawTitle() {
     wrapOut(sub, x + cw / 2, y + 250, cw - 24, 19, 15);
     if (!open) { ctx.fillStyle = 'rgba(20,8,50,0.5)'; roundRect(x + 10, y + 10, cw - 20, 140, 12); ctx.fill(); drawLock(x + cw / 2, y + 80); }
     if (open && e.ready) buttons.push({ x, y, w: cw, h: ch, fn: () => startFromInput() });
+    else buttons.push({ x, y, w: cw, h: ch, fn: () => { menuMsg = { text: open ? e.name + ': in arrivo!' : 'Bloccato: ' + sub, t: 2 }; } });
   });
+  if (menuMsg) { menuMsg.t -= 1 / 60; label(menuMsg.text, W / 2, 478, 20, '#ffb0b0', 'center', 4); if (menuMsg.t <= 0) menuMsg = null; }
   button3d(W / 2 - 290, 492, 320, 74, 'GIOCA', 38, () => startFromInput());
   button3d(W / 2 + 50, 492, 240, 74, 'NEGOZIO', 28, () => { state = 'shop'; }, '#5cc96a', '#3a8f47');
   coinBadge(W - 150, 24);
   label('Muoviti con frecce, WASD o dito: armi e oggetti colpiscono da soli.', W / 2, 612, 18, '#ffffff', 'center', 4);
   label('Stelle: arrivi alle 3:00 · batti la Regina · alba con metà pazienza', W / 2, 642, 16, '#ffd34a', 'center', 4);
-  label('Prototipo v0.8 · AI Game Studio', W / 2, H - 16, 14, 'rgba(255,255,255,0.8)', 'center', 3);
+  label('Prototipo v0.8.1 · AI Game Studio', W / 2, H - 16, 14, 'rgba(255,255,255,0.8)', 'center', 3);
 }
 function coinBadge(x, y) { roundRect(x, y, 132, 46, 23); fillOut('rgba(40,24,80,0.9)', 4); drawIcon('moneta', x + 24, y + 23, 34); label(String(save.coins || 0), x + 84, y + 34, 26, '#ffd34a'); }
 function drawShop() {
@@ -1030,7 +1038,7 @@ function drawShop() {
       drawIcon('moneta', x + cw / 2 - 40, y + ch - 42, 30); label(String(price), x + cw / 2 + 14, y + ch - 31, 26, '#ffffff');
     }
   });
-  if (shopMsg) { shopMsg.t -= 1 / 60; label(shopMsg.text, W / 2, 540, 26, '#7dffa0'); if (shopMsg.t <= 0) shopMsg = null; }
+  if (shopMsg) { shopMsg.t -= 1 / 60; label(shopMsg.text, W / 2, 540, 26, shopMsg.bad ? '#ffb0b0' : '#7dffa0'); if (shopMsg.t <= 0) shopMsg = null; }
   else label('Le monetine arrivano a fine notte, anche quando perdi.', W / 2, 540, 18, '#ffffff', 'center', 4);
   button3d(W / 2 - 130, 580, 260, 66, 'MENU', 28, () => { state = 'title'; }, '#7d6bd6', '#5442a8');
 }
@@ -1083,13 +1091,15 @@ function drawThumb(id, x, y, w, h) {
 let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
-  if (state === 'play') update(dt);
-  else if (buzzGain) buzzGain.gain.value = 0;
-  draw();
-  requestAnimationFrame(frame);
+  requestAnimationFrame(frame);   // schedule first: an error in one frame must never freeze the game
+  try {
+    if (state === 'play') update(dt);
+    else if (buzzGain) buzzGain.gain.value = 0;
+    draw();
+  } catch (e) { if (!frame.errs) frame.errs = 0; if (frame.errs++ < 3) console.error(e); }
 }
 requestAnimationFrame(frame);
-window.__zz = { get save() { return save; }, buy, SHOP, forceWin: () => { P.bagOpen = true; boss = null; bossDone = true; t = NIGHT - 0.01; }, get plasters() { return plasters; }, infoDone, placeObj, arrangeDone, get bag() { return P.bag; }, get placed() { return placed; }, step: dt => update(dt), keys, get boss() { return boss; }, get levelChoices() { return levelChoices; }, get state() { return state; }, get P() { return P; }, get t() { return t; }, set t(v) { t = v; }, newGame, choose, get mosq() { return mosq; } };
+window.__zz = { draw, get buttons() { return buttons; }, arrangeTap, togglePause, get fx() { return fx; }, get drops() { return drops; }, get waves() { return waves; }, get clouds() { return clouds; }, get shots() { return shots; }, get info() { return info; }, NIGHT, BAG_AT, get save() { return save; }, buy, SHOP, forceWin: () => { P.bagOpen = true; boss = null; bossDone = true; t = NIGHT - 0.01; }, get plasters() { return plasters; }, infoDone, placeObj, arrangeDone, get bag() { return P.bag; }, get placed() { return placed; }, step: dt => update(dt), keys, get boss() { return boss; }, get levelChoices() { return levelChoices; }, get state() { return state; }, get P() { return P; }, get t() { return t; }, set t(v) { t = v; }, newGame, choose, get mosq() { return mosq; } };
 }
 </script>
 </body>
