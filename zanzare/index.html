@@ -7,7 +7,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Zanzare d'estate – prototipo v0.8.1</title>
+<title>Zanzare d'estate – prototipo v0.9</title>
 <meta name="claude:search" content="Prototipo giocabile di Zanzare d'estate, un gioco d'azione in stile Vampire Survivors in 3D cartoon con contorni spessi e telecamera inclinata. Di notte in una camera da letto d'estate il giocatore si muove mentre spray, racchetta e ciabatta colpiscono da sole le zanzare; dopo tre minuti trova uno zaino con zampirone, candela e ventilatore e a ogni salita di livello può posarli o spostarli nella stanza, e le armi al livello massimo si evolvono, raccoglie lucciole per salire di livello e deve resistere fino all'alba.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Lilita+One&display=swap" rel="stylesheet">
@@ -103,18 +103,25 @@ const envOpen = e => !e.need || (save.envs[e.need] && save.envs[e.need].wins > 0
 function nightStars() { return (t >= BAG_AT ? 1 : 0) + (won ? 1 : 0) + (won && P.hp >= P.hpMax / 2 ? 1 : 0); }
 let lastStars = 0, newUnlock = null, lastCoins = null;
 // shop: permanent upgrades, 5 steps each (prices tuned so the 3rd game already buys something)
+// shop: EXCLUSIVE items, never offered by the level-up cards; 3 levels each
 const SHOP = [
-  { id: 'pazienza', name: 'Pazienza', icon: 'pigiama',   what: '+1 pazienza a inizio notte' },
-  { id: 'velocita', name: 'Velocità', icon: 'infradito', what: '+4% velocità di corsa' },
-  { id: 'calamita', name: 'Calamita', icon: 'lucciole',  what: 'Raccogli lucciole da più lontano' },
-  { id: 'armi',     name: 'Armi rapide', icon: 'spray',  what: 'Tutte le armi colpiscono più spesso' }
+  { id: 'geco',       name: 'Geco amico', icon: 'geco',       what: 'Gira per la stanza e si mangia le zanzare', lv: ['Un geco', 'Più veloce e affamato', 'Due gechi'] },
+  { id: 'zanzariera', name: 'Zanzariera', icon: 'zanzariera', what: 'Sulla finestra: entrano meno zanzare', lv: ['-20% dalla finestra', '-35% dalla finestra', '-50% dalla finestra'] },
+  { id: 'lampada',    name: 'Lampada UV', icon: 'lampada',    what: 'In un angolo: attira le zanzare comuni e le fulmina', lv: ['Attira e fulmina', 'Raggio più grande', 'Fulmina più spesso'] },
+  { id: 'ghiacciolo', name: 'Ghiacciolo', icon: 'ghiacciolo', what: 'Seconda possibilità: finita la pazienza, ti rialzi una volta', lv: ['Ti rialzi con 3', 'Ti rialzi con 5', 'Ti rialzi con 7'] }
 ];
-const PRICES = [40, 80, 140, 220, 320];
+const PRICES = [60, 150, 300], SHOP_MAX = 3;
 const upLv = id => (save.up && save.up[id]) || 0;
+// the old shop sold stat boosts that the cards also give: refund them once
+(function refundOld() {
+  const OLD = [40, 80, 140, 220, 320]; let back = 0;
+  for (const id of ['pazienza', 'velocita', 'calamita', 'armi']) { const lv = (save.up && save.up[id]) || 0; for (let i = 0; i < lv; i++) back += OLD[i]; if (save.up) delete save.up[id]; }
+  if (back) { save.coins = (save.coins || 0) + back; save.refund = back; writeSave(); }
+})();
 function buy(it) {
-  const lv = upLv(it.id); if (lv >= 5) return;
+  const lv = upLv(it.id); if (lv >= SHOP_MAX) return;
   if ((save.coins || 0) < PRICES[lv]) { shopMsg = { text: 'Ti servono ancora ' + (PRICES[lv] - (save.coins || 0)) + ' monetine', t: 1.8, bad: true }; return; }
-  save.coins -= PRICES[lv]; save.up = save.up || {}; save.up[it.id] = lv + 1; writeSave(); shopMsg = { text: it.name + ' livello ' + (lv + 1) + '!', t: 1.6 };
+  save.coins -= PRICES[lv]; save.up = save.up || {}; save.up[it.id] = lv + 1; writeSave(); shopMsg = { text: it.name + (lv ? ' livello ' + (lv + 1) : ' è tuo') + '!', t: 1.6 };
 }
 let shopMsg = null, exitAsk = false, menuMsg = null;
 function recordNight() {
@@ -130,7 +137,8 @@ function recordNight() {
 
 // ============ game state ============
 let state = 'title', t = 0, spawnAcc = 0, swarmIdx = 0;
-let plasters = [];
+let plasters = [], geckos = [], lampCd = 1;
+const LAMPUV = { x: 110, y: 110 };   // UV lamp corner (top left, fully in view)
 let P, mosq, drops, fx, shots, waves, clouds = [], placed = [], report, levelChoices, buzzLevel = 0;
 const keys = {};
 
@@ -179,7 +187,7 @@ function newGame() {
         w: { spray: 1, racchetta: 0, ciabatta: 0, zampirone: 0, ventilatore: 0, citronella: 0, pigiama: 0, infradito: 0, lucciole: 0, cerotti: 0, evoSpray: 0, evoRacchetta: 0, evoCiabatta: 0, evoZampirone: 0 },
         cd: { spray: 0.3, ciabatta: 1, nebbia: 3 }, angle: 0, bag: [], bagOpen: false };
   // permanent upgrades from the shop
-  P.hpMax += upLv('pazienza'); P.hp = P.hpMax; P.sp *= 1 + 0.04 * upLv('velocita'); P.pick *= 1 + 0.15 * upLv('calamita'); P.cdMul = 1 - 0.05 * upLv('armi');
+  P.cdMul = 1; P.revived = false; geckos = []; lampCd = 1;
   mosq = []; drops = []; fx = []; shots = []; waves = []; clouds = []; placed = []; plasters = [];
   report = { kills: { comune: 0, tigre: 0, zanzarone: 0, regina: 0 }, bites: { comune: 0, tigre: 0, zanzarone: 0, regina: 0 }, byWeapon: {}, picks: [] };
   boss = null; bossDone = false;
@@ -225,7 +233,7 @@ function arrangeTap(px, py) {
 }
 let arrangeBack = false, info = null;
 const seen = {};   // explanation boxes already shown this session
-function showInfo(title, lines, items, tip, btn, next) { info = { title, lines, items, tip, btn, next }; state = 'info'; }
+function showInfo(title, lines, items, tip, btn, next, steps) { info = { title, lines, items, tip, btn, next, steps }; state = 'info'; }
 function infoDone() { if (state === 'info') { state = info.next; info = null; } }   // came from the level-up screen: go back to the cards
 function arrangeDone() {
   if (state !== 'arrange') return;
@@ -262,13 +270,14 @@ function spawn(type, x, y) {
 }
 function spawnPoint() {
   const k = Math.random();
-  if (k < 0.45) return { x: rand(WINDOW.x + 20, WINDOW.x + WINDOW.w - 20), y: WALL - 10 };   // open window
+  if (k < 0.45) return Math.random() < netCut() ? null : { x: rand(WINDOW.x + 20, WINDOW.x + WINDOW.w - 20), y: WALL - 10 };   // window (the net stops some)
   if (k < 0.7) return { x: WALL - 10, y: rand(DOOR.y + 10, DOOR.y + DOOR.h - 10) };         // door
   const side = Math.floor(rand(0, 3));
   if (side === 0) return { x: W - WALL + 10, y: rand(80, H - 80) };
   if (side === 1) return { x: rand(80, W - 80), y: H - WALL + 10 };
   return { x: rand(80, W - 80), y: WALL - 10 };
 }
+const netCut = () => [0, 0.2, 0.35, 0.5][upLv('zanzariera')];
 function pickType(mix) { const r = Math.random(); if (r < mix[0]) return 'comune'; if (r < mix[0] + mix[1]) return 'tigre'; return 'zanzarone'; }
 
 // ============ damage ============
@@ -349,17 +358,17 @@ function update(dt) {
   // --- spawns
   const pc = paceAt(t);
   spawnAcc += pc.rate * dt;
-  while (spawnAcc >= 1) { spawnAcc--; const s = spawnPoint(); spawn(pickType(pc.mix), s.x, s.y); }
+  while (spawnAcc >= 1) { spawnAcc--; const s = spawnPoint(); if (s) spawn(pickType(pc.mix), s.x, s.y); }
   if (swarmIdx < SWARMS.length && t >= SWARMS[swarmIdx]) {
     swarmIdx++; banner = { text: 'Uno sciame dalla finestra!', t: 2.2 };
-    for (let i = 0; i < 18; i++) spawn(Math.random() < 0.3 ? 'tigre' : 'comune', rand(WINDOW.x, WINDOW.x + WINDOW.w), rand(10, 40));
+    for (let i = 0; i < Math.round(18 * (1 - netCut())); i++) spawn(Math.random() < 0.3 ? 'tigre' : 'comune', rand(WINDOW.x, WINDOW.x + WINDOW.w), rand(10, 40));
   }
   if (pc.t === 108 && !seenTiger) { seenTiger = true; banner = { text: 'Arrivano le zanzare tigre: più veloci', t: 2.6 }; }
   if (!P.bagOpen && t >= BAG_AT) {
     P.bagOpen = true; P.w.zampirone = 1; P.w.citronella = 1; P.w.ventilatore = 1; P.bag = ['zampirone', 'citronella', 'ventilatore'];
-    showInfo('HAI TROVATO LO ZAINO!', ['Dentro ci sono 3 oggetti da posare nella stanza.', 'Restano lì tutta la notte e lavorano da soli:'],
-      [['zampirone', 'Zampirone', 'il fumo punge'], ['citronella', 'Candela', 'rallenta'], ['ventilatore', 'Ventilatore', 'soffia via']],
-      'Mettili dove arrivano le zanzare: finestra e porta.', 'POSALI', 'arrange'); return;
+    showInfo('HAI TROVATO LO ZAINO!', ['3 oggetti da mettere sul pavimento: lavorano da soli fino all\'alba'],
+      [['zampirone', 'Zampirone', 'Chi passa nel fumo|perde vita'], ['citronella', 'Candela', 'Chi è vicino|vola piano'], ['ventilatore', 'Ventilatore', 'Soffia lontano|le zanzare']],
+      null, 'POSALI', 'arrange', ['Tocca il pavimento: l\'oggetto appare lì', 'Mettili dove entrano: FINESTRA e PORTA', 'Potrai spostarli a ogni livello']); return;
   }
   if (pc.t >= 216 && !seenBig) { seenBig = true; banner = { text: 'Zanzarone! Lento, ma ci vuole pazienza', t: 2.6 }; }
   if (!boss && !bossDone && t >= BOSS_T) {
@@ -379,11 +388,12 @@ function update(dt) {
   // citronella: placed candles slow (no damage) whoever is inside
   const candlesNow = placed.filter(o => o.type === 'citronella'), candR = 100 + 25 * (P.w.citronella - 1);
   const inCandle = m => candlesNow.some(c => (m.x - c.x) ** 2 + (m.y - c.y) ** 2 < candR ** 2);
-  let nearest = 1e9;
+  let nearest = 1e9; const lampR = upLv('lampada') ? 130 + 40 * upLv('lampada') : 0;
   for (const m of mosq) {
     m.ph += dt * 9; m.flash = Math.max(0, (m.flash || 0) - dt);
     for (const k in m.hitCd) m.hitCd[k] = Math.max(0, m.hitCd[k] - dt);
     let dx = P.x - m.x, dy = P.y - m.y; const d = Math.hypot(dx, dy) || 1; dx /= d; dy /= d;
+    if (lampR && m.type === 'comune' && m.flee <= 0) { const lx = LAMPUV.x - m.x, ly = LAMPUV.y - m.y, ld = Math.hypot(lx, ly) || 1; if (ld < lampR) { dx = lx / ld; dy = ly / ld; } }   // lured by the UV lamp
     if (d < nearest) nearest = d;
     let sp = m.sp * (candlesNow.length && inCandle(m) ? 0.4 : 1);
     if (m.flee > 0) { m.flee -= dt; dx = -dx; dy = -dy; sp *= 1.2; }
@@ -469,6 +479,25 @@ function update(dt) {
   mosq = mosq.filter(m => !m.dead && (m === boss || (m.x > -60 && m.x < W + 60 && m.y > -60 && m.y < H + 60)));
 
   // --- fireflies (xp)
+  // ---- shop exclusives: gecko(s) and UV lamp
+  const gl = upLv('geco');
+  if (gl) {
+    while (geckos.length < (gl >= 3 ? 2 : 1)) geckos.push({ x: geckos.length ? 1000 : 250, y: 620, cd: 1, face: 0, tx: 640, ty: 600, wt: 0, gulp: 0 });
+    for (const g of geckos) {
+      g.cd -= dt; g.gulp = Math.max(0, g.gulp - dt);
+      let tg = null, bd = 320 * 320;
+      for (const m of mosq) if (!m.dead && m !== boss) { const dd = (m.x - g.x) ** 2 + (m.y - g.y) ** 2; if (dd < bd) { bd = dd; tg = m; } }
+      if (!tg) { g.wt -= dt; if (g.wt <= 0) { g.wt = 2; g.tx = rand(ROOM.x + 40, ROOM.x + ROOM.w - 40); g.ty = rand(ROOM.y + 40, ROOM.y + ROOM.h - 40); } }
+      const tx = tg ? tg.x : g.tx, ty = tg ? tg.y : g.ty, dx = tx - g.x, dy = ty - g.y, d = Math.hypot(dx, dy) || 1, sp = gl >= 2 ? 200 : 150;
+      if (d > 4) { g.x += dx / d * sp * dt; g.y += dy / d * sp * dt; g.face = Math.atan2(dy, dx); }
+      g.x = clamp(g.x, ROOM.x + 15, ROOM.x + ROOM.w - 15); g.y = clamp(g.y, ROOM.y + 15, ROOM.y + ROOM.h - 15);
+      if (tg && g.cd <= 0 && d < 26 + tg.r) { hit(tg, tg.type === 'zanzarone' ? 3 : 99, 'geco'); g.cd = gl >= 2 ? 0.8 : 1.3; g.gulp = 0.3; }
+    }
+  }
+  if (lampR) {
+    lampCd -= dt;
+    if (lampCd <= 0) { const v = mosq.find(m => !m.dead && m.type === 'comune' && (m.x - LAMPUV.x) ** 2 + (m.y - LAMPUV.y) ** 2 < 55 ** 2); if (v) { hit(v, 99, 'lampada'); for (let i = 0; i < 8; i++) fx.push({ kind: 'spark', x: LAMPUV.x, y: LAMPUV.y, vx: rand(-120, 120), vy: rand(-120, 120), life: 0.3, t: 0 }); lampCd = upLv('lampada') >= 3 ? 0.6 : 1.0; } else lampCd = 0.15; }
+  }
   for (const d of drops) {
     d.t += dt;
     const dd = Math.sqrt(dist2(d, P));
@@ -487,6 +516,11 @@ function update(dt) {
   if (banner) { banner.t -= dt; if (banner.t <= 0) banner = null; }
 
   // --- end
+  if (P.hp <= 0 && upLv('ghiacciolo') && !P.revived) {   // shop: one second chance per night
+    P.revived = true; P.hp = Math.min(P.hpMax, [0, 3, 5, 7][upLv('ghiacciolo')]); P.inv = 2.5; P.bumps = [];
+    for (const m of mosq) if ((m.x - P.x) ** 2 + (m.y - P.y) ** 2 < 260 ** 2) { m.flee = 1.5; }
+    banner = { text: 'GHIACCIOLO! Ti rialzi più fresco di prima', t: 2.6, gold: true };
+  }
   if (P.hp <= 0) { state = 'end'; won = false; recordNight(); }
   if (t >= NIGHT && !boss) { state = 'end'; won = true; recordNight(); }
 }
@@ -652,6 +686,26 @@ const fanPool = pool(() => {
   blades.position.y = 1.45; g.add(blades); g.userData.blades = blades; return g; });
 const plasterPool = pool(() => { const g = new THREE.Group(); g.add(mesh(RB(0.9, 0.08, 0.36, 0.08), toon(0xf2c79a))); g.add(mesh(RB(0.34, 0.1, 0.3, 0.05), toon(0xfff3e0), { y: 0.02 }));
   g.add(mesh(new THREE.CircleGeometry(0.55, 20).rotateX(-Math.PI / 2), flat(0x7dffa0, 0.3, true), { y: -0.05, cast: false })); return g; });
+const geckoPool = pool(() => {
+  const g = new THREE.Group(), green = toon(0x6fd66a), dark = toon(0x3f9a4a), ink = toon(0x1d1530);
+  g.add(mesh(new THREE.SphereGeometry(0.3, 14, 10), green, { s: [1.5, 0.55, 0.9], y: 0.18 }));
+  g.add(mesh(new THREE.SphereGeometry(0.22, 14, 10), green, { x: 0.52, y: 0.22, s: [1.2, 0.8, 1] }));
+  g.add(mesh(new THREE.ConeGeometry(0.12, 0.8, 10).rotateZ(Math.PI / 2), dark, { x: -0.78, y: 0.15 }));
+  for (const [lx, lz] of [[0.25, 0.3], [0.25, -0.3], [-0.25, 0.3], [-0.25, -0.3]]) g.add(mesh(new THREE.SphereGeometry(0.09, 8, 6), dark, { x: lx, y: 0.07, z: lz, s: [1.4, 0.6, 1] }));
+  for (const ez of [0.12, -0.12]) { g.add(mesh(new THREE.SphereGeometry(0.08, 10, 8), toon(0xffffff), { x: 0.62, y: 0.34, z: ez })); g.add(mesh(new THREE.SphereGeometry(0.04, 8, 6), ink, { x: 0.68, y: 0.36, z: ez })); }
+  g.add(mesh(blobGeo, blobMat, { y: 0.02, s: [0.7, 1, 0.45], cast: false, recv: false }));
+  g.scale.setScalar(1.3); return g; });
+const uvLamp = new THREE.Group();
+{ uvLamp.add(mesh(new THREE.CylinderGeometry(0.35, 0.45, 0.15, 16), toon(0x5a4a6a), { y: 0.08 }));
+  uvLamp.add(mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.1, 8), toon(0x8c99ab), { y: 0.6 }));
+  uvLamp.add(mesh(RB(0.7, 0.7, 0.5, 0.08), toon(0x3d2f60), { y: 1.35 }));
+  uvLamp.add(mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.55, 10).rotateZ(Math.PI / 2), flat(0xc38cff), { y: 1.35, z: 0.2, cast: false }));
+  uvLamp.add(mesh(new THREE.SphereGeometry(0.7, 14, 10), flat(0xb06cff, 0.25, true), { y: 1.35, cast: false }));
+  uvLamp.position.set(wx(LAMPUV.x), 0, wz(LAMPUV.y)); uvLamp.visible = false; scene.add(uvLamp); }
+const uvLight = new THREE.PointLight(0xb06cff, 0, 8, 1.5); uvLight.position.set(wx(LAMPUV.x), 1.6, wz(LAMPUV.y)); scene.add(uvLight);
+const netMesh = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); g.strokeStyle = 'rgba(255,255,255,0.85)'; g.lineWidth = 3; for (let i = 0; i <= 128; i += 16) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 128); g.stroke(); g.beginPath(); g.moveTo(0, i); g.lineTo(128, i); g.stroke(); }
+  const tx = new THREE.CanvasTexture(c); tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.repeat.set(4, 1); const m = new THREE.MeshBasicMaterial({ map: tx, transparent: true }); m.userData.outlineParameters = { visible: false };
+  const me = new THREE.Mesh(new THREE.PlaneGeometry(WINDOW.w / U - 0.3, 1.5), m); me.position.set(wx(WINDOW.x + WINDOW.w / 2), 1.3, wz(WALL) + 0.2); me.visible = false; scene.add(me); return me; })();
 const cloudPool = pool(() => new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), flat(0xd9c8ff, 0.55)));
 const raycaster = new THREE.Raycaster(), floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hitPt = new THREE.Vector3();
 function screenToGame(px, py) { raycaster.setFromCamera(new THREE.Vector2(px / W * 2 - 1, -(py / H * 2 - 1)), camera); if (!raycaster.ray.intersectPlane(floorPlane, hitPt)) return null; return { x: hitPt.x * U + 640, y: hitPt.z * U + 360 }; }
@@ -677,6 +731,7 @@ function render3D() {
   const now = performance.now() / 1000;
   // player
   const playing = P && state !== 'title' && state !== 'shop';
+  uvLamp.visible = !!upLv('lampada'); uvLight.intensity = uvLamp.visible ? 25 + Math.sin(now * 20) * 4 : 0; netMesh.visible = !!upLv('zanzariera');
   player.visible = !!playing;
   if (playing) {
     const moving = Math.hypot(P.vx || 0, P.vy || 0) > 5;
@@ -704,7 +759,7 @@ function render3D() {
     o.userData.sh.position.set(0, (-hgt + 0.03) / MSCALE[m.type], 0); o.userData.sh.scale.set(0.35, 1, 0.22);
   }
   for (const k in pools) for (let i = cnt[k]; i < pools[k].length; i++) pools[k][i].visible = false;
-  if (!playing) { racketPool.hideFrom(0); slipperPool.hideFrom(0); coilPool.hideFrom(0); wavePool.hideFrom(0); firePool.hideFrom(0); for (const k in fxPools) fxPools[k].hideFrom(0); candlePool.hideFrom(0); plasterPool.hideFrom(0); coilPool.hideFrom(0); fanPool.hideFrom(0); cloudPool.hideFrom(0); effect.render(scene, camera); return; }
+  if (!playing) { racketPool.hideFrom(0); slipperPool.hideFrom(0); coilPool.hideFrom(0); wavePool.hideFrom(0); firePool.hideFrom(0); for (const k in fxPools) fxPools[k].hideFrom(0); candlePool.hideFrom(0); plasterPool.hideFrom(0); geckoPool.hideFrom(0); coilPool.hideFrom(0); fanPool.hideFrom(0); cloudPool.hideFrom(0); effect.render(scene, camera); return; }
   // rackets
   let n = 0;
   if (P.w.racchetta) { const { n: k, R } = racketLayout(), sc = P.w.evoRacchetta ? 1.35 : 1; for (let i = 0; i < k; i++) { const a = P.angle + i * Math.PI * 2 / k, o = racketPool.get(n++); o.scale.setScalar(sc); o.position.set(wx(P.x + Math.cos(a) * R), 1.4, wz(P.y + Math.sin(a) * R)); o.rotation.set(-1.0, -a + Math.PI / 2, 0, 'YXZ'); } }   // tilted back so the face of the racket is visible
@@ -727,6 +782,8 @@ function render3D() {
   firePool.hideFrom(drops.length);
   plasters.forEach((c, i) => { const o = plasterPool.get(i); o.position.set(wx(c.x), 0.45 + Math.sin(c.t * 4) * 0.1, wz(c.y)); o.rotation.set(0, c.t * 1.5, 0.3); o.visible = !(c.t > 9 && Math.floor(c.t * 8) % 2); });
   plasterPool.hideFrom(plasters.length);
+  geckos.forEach((g, i) => { const o = geckoPool.get(i); o.position.set(wx(g.x), 0, wz(g.y)); o.rotation.y = -g.face; o.children[1].scale.set(1.2 + g.gulp * 1.5, 0.8, 1); });
+  geckoPool.hideFrom(geckos.length);
   const used = { mist: 0, smoke: 0, puff: 0, spark: 0 };
   for (const f of fx) {
     if (!fxPools[f.kind]) continue;
@@ -864,6 +921,24 @@ function drawIcon(k, cx, cy, s) {
       ctx.save(); ctx.rotate(-0.6); rr(-46, -15, 92, 30, 15); o('#f2c79a'); rr(-14, -12, 28, 24, 5); o('#fff3e0', 4);
       ctx.fillStyle = '#c98a54'; for (const x of [-34, -26, 26, 34]) for (const y of [-5, 5]) { circ(x, y, 2); ctx.fill(); } ctx.restore();
       ctx.fillStyle = '#7dffa0'; ctx.font = `bold 30px ${FONT}`; ctx.textAlign = 'center'; ctx.lineWidth = 6; ctx.strokeStyle = OUT; ctx.strokeText('+1', 28, -26); ctx.fillText('+1', 28, -26); break;
+    case 'geco':
+      ctx.beginPath(); ctx.moveTo(-14, 10); ctx.quadraticCurveTo(-40, 30, -46, 6); ctx.lineWidth = 14; ctx.strokeStyle = OUT; ctx.stroke(); ctx.lineWidth = 8; ctx.strokeStyle = '#3f9a4a'; ctx.stroke();
+      for (const [lx, ly, a] of [[-8, -12, -2.2], [-8, 16, 2.2], [16, -12, -1], [16, 16, 1]]) { ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx + Math.cos(a) * 16, ly + Math.sin(a) * 16); ctx.lineWidth = 10; ctx.strokeStyle = OUT; ctx.stroke(); ctx.lineWidth = 5; ctx.strokeStyle = '#6fd66a'; ctx.stroke(); }
+      ctx.beginPath(); ctx.ellipse(4, 2, 22, 13, 0, 0, Math.PI * 2); o('#6fd66a'); ctx.beginPath(); ctx.ellipse(30, 2, 14, 11, 0, 0, Math.PI * 2); o('#6fd66a');
+      circ(34, -5, 5); o('#ffffff', 3); circ(34, 9, 5); o('#ffffff', 3); ctx.fillStyle = OUT; circ(36, -5, 2.2); ctx.fill(); circ(36, 9, 2.2); ctx.fill(); break;
+    case 'zanzariera':
+      rr(-40, -36, 80, 72, 8); o('#ffffff'); rr(-32, -28, 64, 56, 4); o('#24306b', 4);
+      ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 2; for (let i = -24; i <= 24; i += 8) { ctx.beginPath(); ctx.moveTo(i, -28); ctx.lineTo(i, 28); ctx.stroke(); ctx.beginPath(); ctx.moveTo(-32, i); ctx.lineTo(32, i); ctx.stroke(); }
+      ctx.strokeStyle = '#ff5a5a'; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(30, -46); ctx.lineTo(48, -28); ctx.moveTo(48, -46); ctx.lineTo(30, -28); ctx.stroke(); break;
+    case 'lampada':
+      ctx.fillStyle = 'rgba(176,108,255,0.35)'; circ(0, -16, 40); ctx.fill();
+      rr(-6, 6, 12, 32, 4); o('#8c99ab', 4); rr(-24, 34, 48, 10, 5); o('#5a4a6a', 4);
+      rr(-28, -38, 56, 44, 8); o('#3d2f60'); rr(-20, -22, 40, 10, 5); o('#e2c4ff', 4);
+      ctx.strokeStyle = '#7ee8ff'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(32, -40); ctx.lineTo(40, -30); ctx.lineTo(34, -26); ctx.lineTo(44, -14); ctx.stroke(); break;
+    case 'ghiacciolo':
+      rr(-6, 18, 12, 30, 5); o('#e8c08a', 4);
+      ctx.beginPath(); ctx.moveTo(-24, 22); ctx.lineTo(-24, -26); ctx.quadraticCurveTo(-24, -44, 0, -44); ctx.quadraticCurveTo(24, -44, 24, -26); ctx.lineTo(24, 4); ctx.arc(18, 10, 6, 0, Math.PI); ctx.arc(6, 10, 6, 0, Math.PI); ctx.lineTo(0, 22); ctx.closePath(); o('#ff6b6b');
+      ctx.fillStyle = '#ffd34a'; ctx.fillRect(-24, -20, 48, 10); ctx.fillStyle = 'rgba(255,255,255,0.6)'; rr(-16, -36, 8, 40, 4); ctx.fill(); break;
     case 'moneta':
       circ(0, 0, 40); o('#ffc62a', 7); circ(0, 0, 28); ctx.lineWidth = 4; ctx.strokeStyle = '#d99a12'; ctx.stroke();
       ctx.fillStyle = '#fff3b0'; ctx.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 9 : 20; ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); } ctx.closePath(); ctx.fill(); break;
@@ -878,13 +953,15 @@ function drawIcon(k, cx, cy, s) {
 function drawPause() {
   ctx.fillStyle = 'rgba(20,8,50,0.66)'; ctx.fillRect(0, 0, W, H);
   buttons = [];
-  const own = Object.keys(WEAPONS).filter(k => P.w[k]);
+  const own = Object.keys(WEAPONS).filter(k => P.w[k]).concat(SHOP.filter(it => upLv(it.id)).map(it => 'shop:' + it.id));
   const bw = 900, bh = 150 + Math.ceil(own.length / 2) * 70 + 90, x = W / 2 - bw / 2, y = Math.max(10, H / 2 - bh / 2);
   roundRect(x, y, bw, bh, 24); fillOut('#5a3fb0', 5);
   label('PAUSA', W / 2, y + 54, 40, '#ffd34a');
   label('Ecco cosa hai e cosa fa:', W / 2, y + 88, 18, '#ffffff', 'center', 4);
   own.forEach((k, i) => {
-    const cx = x + 30 + (i % 2) * 430, cy = y + 110 + Math.floor(i / 2) * 70, evo = EVO[k] && P.w[EVO[k].key];
+    const cx = x + 30 + (i % 2) * 430, cy = y + 110 + Math.floor(i / 2) * 70;
+    if (k.startsWith('shop:')) { const it = SHOP.find(q => q.id === k.slice(5)), lv = upLv(it.id); roundRect(cx, cy, 410, 60, 12); fillOut('rgba(92,201,106,0.3)', 2); drawIcon(it.icon, cx + 32, cy + 30, 44); label(it.name.toUpperCase() + '  (negozio) liv. ' + lv, cx + 62, cy + 24, 17, '#ffffff', 'left', 4); label(it.what.length > 48 ? it.what.slice(0, 46) + '…' : it.what, cx + 62, cy + 48, 14, '#7dffa0', 'left', 3); return; }
+    const evo = EVO[k] && P.w[EVO[k].key];
     roundRect(cx, cy, 410, 60, 12); fillOut(evo ? 'rgba(255,176,32,0.35)' : 'rgba(255,255,255,0.13)', 2);
     drawIcon(k, cx + 32, cy + 30, 44);
     label((evo ? EVO[k].name : WEAPONS[k].name).toUpperCase() + (evo ? ' ★' : '  liv. ' + P.w[k]), cx + 62, cy + 24, 17, '#ffffff', 'left', 4);
@@ -896,21 +973,29 @@ function drawPause() {
   if (exitAsk) label('Uscendo perdi questa notte', W / 2 + 130, y + bh - 86, 14, '#ffb0b0', 'center', 3);
 }
 function drawInfo() {
-  ctx.fillStyle = 'rgba(20,8,50,0.62)'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(20,8,50,0.72)'; ctx.fillRect(0, 0, W, H);
   buttons = [];
-  const bw = 720, bh = 460, x = W / 2 - bw / 2, y = H / 2 - bh / 2 + 10;
+  const st = info.steps, bw = 760, bh = st ? 560 : 460, x = W / 2 - bw / 2, y = H / 2 - bh / 2 + 6;
   roundRect(x, y + 8, bw, bh, 24); fillOut('#2a1a55', 4); roundRect(x, y, bw, bh, 24); fillOut('#5a3fb0', 5);
-  label(info.title, W / 2, y + 60, 40, '#ffd34a');
-  info.lines.forEach((l, i) => label(l, W / 2, y + 102 + i * 28, 20, '#ffffff', 'center', 4));
-  const n = info.items.length, iw = n < 3 ? 260 : 200, gap = 20, sx = W / 2 - (n * iw + (n - 1) * gap) / 2;
+  label(info.title, W / 2, y + 56, 40, '#ffd34a');
+  info.lines.forEach((l, i) => label(l, W / 2, y + 94 + i * 28, 20, '#ffffff', 'center', 4));
+  const n = info.items.length, iw = n < 3 ? 260 : 220, gap = 18, sx = W / 2 - (n * iw + (n - 1) * gap) / 2, iy = y + 116 + (info.lines.length - 1) * 28;
   info.items.forEach(([ic, name, d], i) => {
-    const ix = sx + i * (iw + gap), iy = y + 170;
-    roundRect(ix, iy, iw, 130, 16); fillOut('rgba(255,255,255,0.15)', 3);
-    drawIcon(ic, ix + iw / 2, iy + 42, 60);
-    label(name.toUpperCase(), ix + iw / 2, iy + 90, 19, '#ffffff'); label(d, ix + iw / 2, iy + 116, 16, '#ffd34a', 'center', 4);
+    const ix = sx + i * (iw + gap), two = d.includes('|');
+    roundRect(ix, iy, iw, two ? 160 : 130, 16); fillOut('rgba(255,255,255,0.15)', 3);
+    drawIcon(ic, ix + iw / 2, iy + 44, 62);
+    label(name.toUpperCase(), ix + iw / 2, iy + 98, 21, '#ffffff');
+    d.split('|').forEach((ln, k) => label(ln, ix + iw / 2, iy + 124 + k * 22, 17, '#ffd34a', 'center', 4));
   });
-  label(info.tip, W / 2, y + 336, 19, '#ffffff', 'center', 4);
-  button3d(W / 2 - 130, y + bh - 96, 260, 66, info.btn, 30, infoDone);
+  let ny = iy + (info.items[0] && info.items[0][2].includes('|') ? 160 : 130) + 26;
+  if (st) st.forEach((tx, k) => {
+    roundRect(x + 60, ny + k * 46, bw - 120, 38, 12); fillOut('rgba(0,0,0,0.18)', 2);
+    ctx.beginPath(); ctx.arc(x + 84, ny + k * 46 + 19, 14, 0, Math.PI * 2); ctx.fillStyle = '#ffd34a'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = OUT; ctx.stroke();
+    label(String(k + 1), x + 84, ny + k * 46 + 26, 18, '#ffffff', 'center', 4);
+    label(tx, x + 110, ny + k * 46 + 26, 18, '#ffffff', 'left', 4);
+  });
+  if (info.tip) label(info.tip, W / 2, y + bh - 120, 19, '#ffffff', 'center', 4);
+  button3d(W / 2 - 130, y + bh - 86, 260, 64, info.btn, 30, infoDone);
 }
 function drawArrange() {
   buttons = [];
@@ -918,7 +1003,10 @@ function drawArrange() {
   label('SISTEMA LA CAMERA', W / 2, 50, 36, '#ffd34a');
   label(P.bag.length ? 'Tocca il pavimento per posare: ' + HOME_NAME[P.bag[0]] : 'Tocca un oggetto per spostarlo, oppure continua', W / 2, 82, 18, '#ffffff', 'center', 4);
   const wp = toScreen(WINDOW.x + WINDOW.w / 2, WALL + 40, 0.1), dp = toScreen(WALL + 30, DOOR.y + DOOR.h / 2, 0.1);
-  label('FINESTRA', wp.x, wp.y + 30, 22, '#ff9de0'); label('PORTA', dp.x + 60, dp.y, 22, '#ff9de0');
+  const pu = 1 + Math.sin(performance.now() / 180) * 0.12;
+  const dm = toScreen(WALL + 100, DOOR.y + 20, 0.1);
+  for (const [mx, my] of [[wp.x, wp.y + 64], [dm.x, dm.y]]) { ctx.save(); ctx.setLineDash([10, 8]); ctx.lineWidth = 5; ctx.strokeStyle = '#ffd34a'; ell(mx, my, 70 * pu, 30 * pu); ctx.stroke(); ctx.restore(); }
+  label('FINESTRA · consigliato', wp.x, wp.y + 30, 20, '#ff9de0'); label('PORTA · consigliato', dm.x, dm.y - 38, 20, '#ff9de0');
   if (banner) { banner.t -= 1 / 60; if (banner.t <= 0) banner = null; }
   if (banner) { ctx.globalAlpha = clamp(banner.t, 0, 1); label(banner.text, W / 2, H - 120, 24, banner.gold ? '#ffd34a' : '#ff8080', 'center', 5); ctx.globalAlpha = 1; }
   if (P.bag.length) drawBag();
@@ -1014,25 +1102,26 @@ function drawTitle() {
   coinBadge(W - 150, 24);
   label('Muoviti con frecce, WASD o dito: armi e oggetti colpiscono da soli.', W / 2, 612, 18, '#ffffff', 'center', 4);
   label('Stelle: arrivi alle 3:00 · batti la Regina · alba con metà pazienza', W / 2, 642, 16, '#ffd34a', 'center', 4);
-  label('Prototipo v0.8.1 · AI Game Studio', W / 2, H - 16, 14, 'rgba(255,255,255,0.8)', 'center', 3);
+  label('Prototipo v0.9 · AI Game Studio', W / 2, H - 16, 14, 'rgba(255,255,255,0.8)', 'center', 3);
 }
 function coinBadge(x, y) { roundRect(x, y, 132, 46, 23); fillOut('rgba(40,24,80,0.9)', 4); drawIcon('moneta', x + 24, y + 23, 34); label(String(save.coins || 0), x + 84, y + 34, 26, '#ffd34a'); }
 function drawShop() {
   ctx.fillStyle = 'rgba(20,8,50,0.78)'; ctx.fillRect(0, 0, W, H);
   buttons = [];
   label('NEGOZIO', W / 2, 82, 56, '#ffd34a', 'center', 10);
-  label('Potenziamenti per sempre: valgono in tutte le notti', W / 2, 122, 20, '#ffffff', 'center', 4);
+  label('Oggetti esclusivi: non escono mai tra le carte, restano tuoi per sempre', W / 2, 122, 20, '#ffffff', 'center', 4);
+  if (save.refund) { label('Il negozio è cambiato: ti abbiamo restituito ' + save.refund + ' monetine', W / 2, 150, 16, '#7dffa0', 'center', 4); }
   coinBadge(W - 150, 24);
   const cw = 270, gap = 20, sx = W / 2 - (SHOP.length * cw + (SHOP.length - 1) * gap) / 2, y = 160, ch = 330;
   SHOP.forEach((it, i) => {
-    const x = sx + i * (cw + gap), lv = upLv(it.id), price = PRICES[lv], can = lv < 5 && (save.coins || 0) >= price;
+    const x = sx + i * (cw + gap), lv = upLv(it.id), price = PRICES[lv], can = lv < SHOP_MAX && (save.coins || 0) >= price;
     roundRect(x, y + 6, cw, ch, 18); fillOut('#2a1a55', 4); roundRect(x, y, cw, ch, 18); fillOut('#5a3fb0', 4);
     drawIcon(it.icon, x + cw / 2, y + 66, 86);
     label(it.name.toUpperCase(), x + cw / 2, y + 140, 26, '#ffffff');
     wrapOut(it.what, x + cw / 2, y + 172, cw - 30, 21, 16);
-    for (let k = 0; k < 5; k++) { roundRect(x + cw / 2 - 80 + k * 34, y + 214, 26, 16, 6); fillOut(k < lv ? '#ffd34a' : 'rgba(255,255,255,0.2)', 3); }
-    label(lv ? 'Livello ' + lv + ' di 5' : 'Non ancora preso', x + cw / 2, y + 252, 15, 'rgba(255,255,255,0.85)', 'center', 3);
-    if (lv >= 5) label('AL MASSIMO', x + cw / 2, y + ch - 32, 24, '#ffd34a');
+    for (let k = 0; k < SHOP_MAX; k++) { roundRect(x + cw / 2 - 52 + k * 36, y + 214, 30, 16, 6); fillOut(k < lv ? '#ffd34a' : 'rgba(255,255,255,0.2)', 3); }
+    label(lv < SHOP_MAX ? (lv ? 'Prossimo: ' : '') + it.lv[lv] : 'Completo!', x + cw / 2, y + 252, 15, lv ? '#ffd34a' : 'rgba(255,255,255,0.85)', 'center', 3);
+    if (lv >= SHOP_MAX) label('AL MASSIMO', x + cw / 2, y + ch - 32, 24, '#ffd34a');
     else {
       button3d(x + 30, y + ch - 66, cw - 60, 52, '', 22, () => buy(it), can ? '#ffd34a' : '#8a7fa8', can ? '#d99a12' : '#5a5070');
       drawIcon('moneta', x + cw / 2 - 40, y + ch - 42, 30); label(String(price), x + cw / 2 + 14, y + ch - 31, 26, '#ffffff');
@@ -1040,7 +1129,7 @@ function drawShop() {
   });
   if (shopMsg) { shopMsg.t -= 1 / 60; label(shopMsg.text, W / 2, 540, 26, shopMsg.bad ? '#ffb0b0' : '#7dffa0'); if (shopMsg.t <= 0) shopMsg = null; }
   else label('Le monetine arrivano a fine notte, anche quando perdi.', W / 2, 540, 18, '#ffffff', 'center', 4);
-  button3d(W / 2 - 130, 580, 260, 66, 'MENU', 28, () => { state = 'title'; }, '#7d6bd6', '#5442a8');
+  button3d(W / 2 - 130, 580, 260, 66, 'MENU', 28, () => { state = 'title'; if (save.refund) { delete save.refund; writeSave(); } }, '#7d6bd6', '#5442a8');
 }
 function clockAt(sec) { const mins = 23 * 60 + Math.floor(sec / NIGHT * 8 * 60); return String(Math.floor(mins / 60) % 24).padStart(2, '0') + ':' + String(mins % 60 - mins % 5).padStart(2, '0'); }
 function drawLock(cx, cy) {
@@ -1099,7 +1188,7 @@ function frame(now) {
   } catch (e) { if (!frame.errs) frame.errs = 0; if (frame.errs++ < 3) console.error(e); }
 }
 requestAnimationFrame(frame);
-window.__zz = { draw, get buttons() { return buttons; }, arrangeTap, togglePause, get fx() { return fx; }, get drops() { return drops; }, get waves() { return waves; }, get clouds() { return clouds; }, get shots() { return shots; }, get info() { return info; }, NIGHT, BAG_AT, get save() { return save; }, buy, SHOP, forceWin: () => { P.bagOpen = true; boss = null; bossDone = true; t = NIGHT - 0.01; }, get plasters() { return plasters; }, infoDone, placeObj, arrangeDone, get bag() { return P.bag; }, get placed() { return placed; }, step: dt => update(dt), keys, get boss() { return boss; }, get levelChoices() { return levelChoices; }, get state() { return state; }, get P() { return P; }, get t() { return t; }, set t(v) { t = v; }, newGame, choose, get mosq() { return mosq; } };
+window.__zz = { get geckos() { return geckos; }, upLv, draw, get buttons() { return buttons; }, arrangeTap, togglePause, get fx() { return fx; }, get drops() { return drops; }, get waves() { return waves; }, get clouds() { return clouds; }, get shots() { return shots; }, get info() { return info; }, NIGHT, BAG_AT, get save() { return save; }, buy, SHOP, forceWin: () => { P.bagOpen = true; boss = null; bossDone = true; t = NIGHT - 0.01; }, get plasters() { return plasters; }, infoDone, placeObj, arrangeDone, get bag() { return P.bag; }, get placed() { return placed; }, step: dt => update(dt), keys, get boss() { return boss; }, get levelChoices() { return levelChoices; }, get state() { return state; }, get P() { return P; }, get t() { return t; }, set t(v) { t = v; }, newGame, choose, get mosq() { return mosq; } };
 }
 </script>
 </body>
