@@ -7,7 +7,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Zanzare d'estate – prototipo v0.9</title>
+<title>Zanzare d'estate – prototipo v0.9.1</title>
 <meta name="claude:search" content="Prototipo giocabile di Zanzare d'estate, un gioco d'azione in stile Vampire Survivors in 3D cartoon con contorni spessi e telecamera inclinata. Di notte in una camera da letto d'estate il giocatore si muove mentre spray, racchetta e ciabatta colpiscono da sole le zanzare; dopo tre minuti trova uno zaino con zampirone, candela e ventilatore e a ogni salita di livello può posarli o spostarli nella stanza, e le armi al livello massimo si evolvono, raccoglie lucciole per salire di livello e deve resistere fino all'alba.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Lilita+One&display=swap" rel="stylesheet">
@@ -183,7 +183,7 @@ function cardInfo(k) {
 
 function newGame() {
   t = 0; spawnAcc = 0; swarmIdx = 0;
-  P = { x: 560, y: 420, r: 18, sp: 230, face: 0, hpMax: 10, hp: 10, inv: 0, xp: 0, lvl: 1, next: 5, pick: 95, bumps: [],
+  P = { x: 560, y: 420, r: 18, sp: 230, face: 0, hpMax: 10, hp: 10, inv: 0, xp: 0, lvl: 1, next: 10, pick: 95, bumps: [],
         w: { spray: 1, racchetta: 0, ciabatta: 0, zampirone: 0, ventilatore: 0, citronella: 0, pigiama: 0, infradito: 0, lucciole: 0, cerotti: 0, evoSpray: 0, evoRacchetta: 0, evoCiabatta: 0, evoZampirone: 0 },
         cd: { spray: 0.3, ciabatta: 1, nebbia: 3 }, angle: 0, bag: [], bagOpen: false };
   // permanent upgrades from the shop
@@ -507,7 +507,7 @@ function update(dt) {
   drops = drops.filter(d => !d.got);
   for (const c of plasters) { c.t += dt; if (dist2(c, P) < (P.r + 22) ** 2) { c.got = true; if (P.hp < P.hpMax) { P.hp++; if (P.bumps.length) P.bumps.pop(); fx.push({ kind: 'heal', x: P.x, y: P.y, life: 0.9, t: 0 }); } } }
   plasters = plasters.filter(c => !c.got && c.t < 12);   // they vanish after 12 s
-  if (P.xp >= P.next) { P.xp -= P.next; P.lvl++; P.next = Math.round(8 + P.lvl * 6); levelChoices = rollChoices();
+  if (P.xp >= P.next) { P.xp -= P.next; P.lvl++; P.next = Math.round(12 + P.lvl * 7); P.xp = Math.min(P.xp, P.next * 0.4); levelChoices = rollChoices();   // leftover capped: no bursts of level-ups
     if (levelChoices.length) { state = 'level'; if (!seen.level) { seen.level = true; showInfo('SALI DI LIVELLO!', ['Hai raccolto abbastanza lucciole.', 'Ogni volta scegli un aiuto tra tre carte:'], [['spray', 'Arma', 'colpisce da sola'], ['zampirone', 'Oggetto', 'lo posi a terra'], ['pigiama', 'Bonus', 'ti rende più forte']], 'Tu devi solo muoverti ed evitare le punture.', 'SCEGLI', 'level'); } } }
 
   // --- fx
@@ -1102,7 +1102,7 @@ function drawTitle() {
   coinBadge(W - 150, 24);
   label('Muoviti con frecce, WASD o dito: armi e oggetti colpiscono da soli.', W / 2, 612, 18, '#ffffff', 'center', 4);
   label('Stelle: arrivi alle 3:00 · batti la Regina · alba con metà pazienza', W / 2, 642, 16, '#ffd34a', 'center', 4);
-  label('Prototipo v0.9 · AI Game Studio', W / 2, H - 16, 14, 'rgba(255,255,255,0.8)', 'center', 3);
+  label('Prototipo v0.9.1 · AI Game Studio', W / 2, H - 16, 14, 'rgba(255,255,255,0.8)', 'center', 3);
 }
 function coinBadge(x, y) { roundRect(x, y, 132, 46, 23); fillOut('rgba(40,24,80,0.9)', 4); drawIcon('moneta', x + 24, y + 23, 34); label(String(save.coins || 0), x + 84, y + 34, 26, '#ffd34a'); }
 function drawShop() {
