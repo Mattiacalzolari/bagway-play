@@ -4260,10 +4260,23 @@ void main() {
 .portrait .hud>.prog{order:-1;flex:0 0 100%;height:calc(var(--u)*10)}
 .portrait .hud>.br{display:none}
 .portrait .hud>.queue{flex:1;justify-content:space-between}.portrait .qbar{flex:1}
+/* v1.3: in verticale gli Smarriti stanno sulla riga della barra del giorno, solo come numero (una riga in meno, più spazio di gioco) */
+.portrait .hud{row-gap:calc(var(--u)*10)}
+.portrait .hud>.score small{display:none}
+.portrait .hud>.queue.lq{flex:0 0 auto;order:-1;gap:calc(var(--u)*6);padding:calc(var(--u)*4) calc(var(--u)*12);border-radius:calc(var(--u)*20);background:rgba(255,255,255,.08)}
+.portrait .hud>.queue.lq .qbar{display:none}
+.portrait .hud>.queue.lq small{font-size:calc(var(--u)*18)}
+.portrait .hud>.prog{order:0;flex:0 0 100%;height:calc(var(--u)*8)}
 .portrait .goals{top:calc(var(--u)*176)}
 .portrait .perks{top:calc(var(--u)*228)!important}
 .portrait .pausebtn{top:calc(var(--u)*228)}
 .portrait .homebtn{top:calc(var(--u)*232);right:calc(var(--u)*90)}.portrait .homebtn.solo{right:calc(var(--u)*14)}.portrait .homebtn.solo{top:calc(var(--u)*228)}
+/* v1.3: HUD verticale più basso di ~58u → tutto sale */
+.portrait .goals{top:calc(var(--u)*118)}
+.portrait .perks{top:calc(var(--u)*170)!important}
+.portrait .pausebtn{top:calc(var(--u)*170)}
+.portrait .sndbtn{top:calc(var(--u)*106)}
+.portrait .homebtn{top:calc(var(--u)*174)}.portrait .homebtn.solo{top:calc(var(--u)*170)}
 .portrait .toast{top:auto;bottom:calc(var(--u)*104);transform:translate(-50%,10px)}.portrait .toast.show{transform:translate(-50%,0)}
 #ui .toast{top:auto;bottom:calc(var(--u)*124);transform:translate(-50%,10px)}#ui .toast.show{transform:translate(-50%,0)}.portrait #ui .toast{bottom:calc(var(--u)*104)}.toasting .pausev span{opacity:0}.goov .panel{max-height:96%;overflow-y:auto}
 .portrait .slowv.on:after{top:calc(var(--u)*240)}
