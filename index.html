@@ -4388,7 +4388,7 @@ void main() {
 .menuov .mtitle{display:flex;align-items:center;justify-content:center;gap:calc(var(--u)*16);flex-wrap:wrap;margin-top:calc(var(--u)*12)}
 .menuov .mtitle p.msub{margin:0!important}
 .menuov .mtitle .mhow{margin:0!important;padding:calc(var(--u)*8) calc(var(--u)*16)!important;font-size:calc(var(--u)*18)!important}
-.menuov .atwist{font-size:calc(var(--u)*17);font-weight:400;color:#2f6fde;line-height:1.2;min-height:2.4em;display:flex;align-items:center;justify-content:center;margin:calc(var(--u)*4) 0 calc(var(--u)*6)}
+.menuov .atwist{font-size:calc(var(--u)*17);font-weight:400;color:#5b6475;line-height:1.2;min-height:2.4em;display:flex;align-items:center;justify-content:center;margin:calc(var(--u)*4) 0 calc(var(--u)*6)}
 .portrait .menuov .atwist{font-size:calc(var(--u)*21);min-height:2.4em}
 .portrait .menuov .msteps{display:flex;flex-direction:column;align-items:center;gap:calc(var(--u)*6);margin-top:calc(var(--u)*10)}
 .portrait .menuov .ustep{font-size:calc(var(--u)*22)}.portrait .menuov .ustep i{width:calc(var(--u)*32);height:calc(var(--u)*32);font-size:calc(var(--u)*18)}
@@ -4406,26 +4406,12 @@ void main() {
 /* v1.3 (rc15): su PC i contenitori della carta non esistono */
 .menuov .atext,.menuov .abody,.menuov .ahead{display:contents}
 /* su telefono: banner intero, lista di righe (bandiera | testo | pulsante), niente passi (sono in "Come si gioca") */
-.portrait .menuov .mbp svg{height:auto!important;width:100%;display:block}
+.portrait .menuov .mbp{display:none!important}.portrait .menuov .mbw{display:block!important}
+.portrait .menuov .mbw svg{width:100%!important;height:auto!important}   /* telefono: banner largo intero, senza tagli */
 .portrait .menuov .msteps{display:none!important}
 .portrait .menuov .mtitle{flex-direction:column;gap:calc(var(--u)*10);margin-top:calc(var(--u)*14)}
 .portrait .menuov .mtitle p.msub{font-size:calc(var(--u)*32)!important}
-.portrait .menuov .mhead{flex-direction:column;gap:calc(var(--u)*2);margin-top:calc(var(--u)*12);font-size:calc(var(--u)*21)!important}
-.portrait .menuov .arow{display:flex!important;flex-direction:column;gap:calc(var(--u)*8);margin-top:calc(var(--u)*12);padding:0 calc(var(--u)*4)}
-.portrait .menuov .acard{display:flex!important;flex-direction:row;align-items:center;gap:calc(var(--u)*14);text-align:left;padding:calc(var(--u)*12) calc(var(--u)*16)!important;grid-column:auto!important;min-height:0;width:100%}
-.portrait .menuov .acard>svg{flex:0 0 auto;width:calc(var(--u)*52);height:auto}
-.portrait .menuov .atext{display:flex;flex-direction:column;align-items:flex-start;flex:1;min-width:0;gap:calc(var(--u)*3)}
-.portrait .menuov .ahead{display:flex;align-items:baseline;gap:calc(var(--u)*10);flex-wrap:wrap}
-.portrait .menuov .acode{font-size:calc(var(--u)*32)!important;line-height:1}
-.portrait .menuov .aname{font-size:calc(var(--u)*18)!important}
-.portrait .menuov .atwist{font-size:calc(var(--u)*19)!important;min-height:0!important;margin:0!important;text-align:left;justify-content:flex-start}
-.portrait .menuov .alock,.portrait .menuov .aleft,.portrait .menuov .asoon{font-size:calc(var(--u)*17)!important;text-align:left;margin:0!important}
-.portrait .menuov .abar{width:100%;margin:calc(var(--u)*2) 0!important}
-.portrait .menuov .arecs{gap:calc(var(--u)*16);margin:0!important;justify-content:flex-start}
-.portrait .menuov .arec b{font-size:calc(var(--u)*20)!important}.portrait .menuov .arec span{font-size:calc(var(--u)*12)!important}
-.portrait .menuov .abody{display:flex;flex-direction:column;align-items:flex-end;flex:0 0 auto}
-.portrait .menuov .aplay{font-size:calc(var(--u)*24)!important;padding:calc(var(--u)*10) calc(var(--u)*18)!important;margin:0!important}
-.portrait .menuov .atest{margin:0!important;white-space:nowrap;font-size:calc(var(--u)*17)!important}
+.portrait .menuov .mhead{flex-direction:column;gap:calc(var(--u)*2);margin-top:calc(var(--u)*8);font-size:calc(var(--u)*21)!important}
 .portrait .menuov .mtools.sd{margin-top:calc(var(--u)*14)}
 
 .portrait .menuov .mtitle{flex-wrap:nowrap;gap:calc(var(--u)*10)}.portrait .menuov .mtitle p.msub{font-size:calc(var(--u)*28)!important}.portrait .menuov .mtitle .mhow{font-size:calc(var(--u)*20)!important;white-space:nowrap}
