@@ -1,5 +1,6 @@
 // Offline: prima la rete, poi la copia salvata. Tocca solo le proprie copie, non quelle degli altri giochi.
-const P="cambia-regola-",C=P+"0.11",F=["./","index.html","manifest.webmanifest","icon-180.png","icon-192.png","icon-512.png"];
+const P="cambia-regola-",C=P+"0.11.1",F=["./","index.html","manifest.webmanifest","icon-180.png","icon-192.png","icon-512.png"];
 self.addEventListener("install",e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(F)));self.skipWaiting()});
 self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith(P)&&x!==C).map(x=>caches.delete(x)))));self.clients.claim()});
-self.addEventListener("fetch",e=>{if(e.request.method!=="GET")return;e.respondWith(fetch(e.request).then(r=>{if(r.ok){const k=r.clone();e.waitUntil(caches.open(C).then(c=>c.put(e.request,k)))}return r}).catch(()=>caches.match(e.request,{ignoreSearch:true})))});
+// Se la rete non risponde entro 1,5 s (Wi-Fi senza internet, aereo) parte la copia salvata; le risposte deviate da un portale di accesso non si salvano
+self.addEventListener("fetch",e=>{const q=e.request;if(q.method!=="GET"||new URL(q.url).origin!==location.origin)return;const copia=()=>caches.match(q,{ignoreSearch:true}).then(r=>r||(q.mode==="navigate"?caches.match("index.html"):undefined));const rete=fetch(q).then(r=>{if(!r.ok||r.redirected)throw 0;const k=r.clone();e.waitUntil(caches.open(C).then(c=>c.put(q.url.split("?")[0],k)));return r});rete.catch(()=>{});e.respondWith(new Promise((si,no)=>{const t=setTimeout(()=>copia().then(r=>r&&si(r)),1500);rete.then(r=>{clearTimeout(t);si(r)},()=>{clearTimeout(t);copia().then(r=>r?si(r):no(new TypeError("offline")))})}))});
