@@ -1,5 +1,5 @@
 // Offline: prima la rete, poi la copia salvata. Tocca solo le proprie copie, non quelle degli altri giochi.
-const P="cambia-regola-",C=P+"0.12",F=["./","index.html","manifest.webmanifest","icon-180.png","icon-192.png","icon-512.png"];
+const P="cambia-regola-",C=P+"0.13",F=["./","index.html","manifest.webmanifest","icon-180.png","icon-192.png","icon-512.png"];
 self.addEventListener("install",e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(F)));self.skipWaiting()});
 self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith(P)&&x!==C).map(x=>caches.delete(x)))));self.clients.claim()});
 // Se la rete non risponde entro 1,5 s (Wi-Fi senza internet, aereo) parte la copia salvata; le risposte deviate da un portale di accesso non si salvano
